@@ -11,7 +11,7 @@ through mechanisms it already uses, pinned to one commit, instead of keeping its
 | `dotnet/scripts/coverage-floor.cs` | Line and branch coverage ratchet over coverlet JSON reports | Run by the reusable workflow |
 | `dotnet/scripts/require-jobs-succeeded.cs` | Fails unless every needed job succeeded or was skipped | `dotnet run` from an aggregate `ci` job |
 | `.github/workflows/dotnet-ci.yml` | Reusable workflow: analyze, format, sharded tests with coverage, coverage ratchet | `uses:` from the repo's CI |
-| `docs/repo-docs.md` | The docs standard: what a repository's docs hold, what stays out, how links work | Read it; the check enforces it |
+| `docs/repo-docs.md` | The docs standard: what a repository's docs hold, what stays out, how links work | Read it; the check covers the rules a script can decide |
 | `dotnet/scripts/docs-check.cs` | Checks Markdown against the docs standard: links, plan headings, plan files, word budgets, forbidden text | `dotnet run`, or the docs workflow |
 | `.github/workflows/docs.yml` | Reusable workflow running the docs check; works in any repository | `uses:` from the repo's CI |
 

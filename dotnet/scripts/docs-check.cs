@@ -104,6 +104,11 @@ foreach (var file in files)
         {
             CheckLink(file, n + 1, link.Groups[1].Value);
         }
+
+        if (Rules.ReferenceDefinition().Match(lines[n]) is { Success: true } definition)
+        {
+            CheckLink(file, n + 1, definition.Groups[1].Value);
+        }
     }
 
     foreach (var forbid in config.Forbid)
@@ -150,6 +155,8 @@ void CheckLink(string file, int line, string target)
     }
 }
 
+// Annotation paths resolve against the workspace, which differs from the checked root when a caller passes a subfolder.
+var workspace = Environment.GetEnvironmentVariable("GITHUB_WORKSPACE") is { Length: > 0 } ws ? Path.GetFullPath(ws) : Directory.GetCurrentDirectory();
 foreach (var f in findings.OrderBy(f => f.Path, StringComparer.Ordinal).ThenBy(f => f.Line))
 {
     var at = f.Line > 0 ? $"{f.Path}:{f.Line}" : f.Path;
@@ -157,7 +164,8 @@ foreach (var f in findings.OrderBy(f => f.Path, StringComparer.Ordinal).ThenBy(f
     if (github)
     {
         var kind = f.Severity == Severity.Error ? "error" : "warning";
-        Console.WriteLine($"::{kind} file={f.Path},line={Math.Max(f.Line, 1)},title={f.Rule}::{f.Message}");
+        var annotated = Path.GetRelativePath(workspace, Path.Join(root, f.Path)).Replace('\\', '/');
+        Console.WriteLine($"::{kind} file={annotated},line={Math.Max(f.Line, 1)},title={f.Rule}::{f.Message}");
     }
 }
 
@@ -300,14 +308,14 @@ internal static partial class Markdown
         for (var i = 0; i < lines.Length; i++)
         {
             var trimmed = lines[i].TrimStart();
-            if (fence is null && (trimmed.StartsWith("```", StringComparison.Ordinal) || trimmed.StartsWith("~~~", StringComparison.Ordinal)))
+            if (fence is null && Fence().Match(trimmed) is { Success: true } open)
             {
-                fence = trimmed[..3];
+                fence = open.Value; // a closing fence uses the same character and is at least as long
                 lines[i] = string.Empty;
             }
             else if (fence is not null)
             {
-                if (trimmed.StartsWith(fence, StringComparison.Ordinal))
+                if (Fence().Match(trimmed) is { Success: true } close && close.Value[0] == fence[0] && close.Value.Length >= fence.Length && trimmed[close.Length..].Trim().Length == 0)
                 {
                     fence = null;
                 }
@@ -325,6 +333,9 @@ internal static partial class Markdown
 
     [GeneratedRegex("`+[^`]*`+")]
     private static partial Regex InlineCode();
+
+    [GeneratedRegex("^(`{3,}|~{3,})")]
+    private static partial Regex Fence();
 }
 
 internal static partial class Rules
@@ -335,8 +346,13 @@ internal static partial class Rules
     [GeneratedRegex(@"(^|/)((plan|roadmap|todo|backlog|gaps)([-_.][^/]*)?\.mdx?$|[^/]*-roadmap\.mdx?$|plans/)", RegexOptions.IgnoreCase)]
     public static partial Regex PlanFile();
 
-    [GeneratedRegex(@"\]\(\s*(<[^>]*>|[^)\s]+)")]
+    // A destination may hold balanced parentheses, as in docs/guide(v2).md.
+    [GeneratedRegex(@"\]\(\s*(<[^>]*>|(?:[^()\s]|\((?<depth>)|\)(?<-depth>))+(?(depth)(?!)))")]
     public static partial Regex Link();
+
+    // A reference definition, `[label]: destination`, holds the destination of every `[text][label]` that uses it.
+    [GeneratedRegex(@"^\s{0,3}\[[^\]]+\]:\s*(<[^>]*>|\S+)")]
+    public static partial Regex ReferenceDefinition();
 
     [GeneratedRegex(@"^[a-z][a-z0-9+.-]*:", RegexOptions.IgnoreCase)]
     public static partial Regex Scheme();

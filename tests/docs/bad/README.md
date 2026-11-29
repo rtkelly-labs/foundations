@@ -7,3 +7,7 @@
 - more
 
 private-org/secret-notes
+
+A [reference][gone] to nowhere.
+
+[gone]: docs/gone.md
