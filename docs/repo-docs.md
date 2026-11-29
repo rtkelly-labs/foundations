@@ -23,7 +23,7 @@ already says. A repository can change a budget in `.docs-check.json` when a file
 
 - **Plans and roadmaps** (DC005): `PLAN.md`, `ROADMAP.md`, `TODO.md`, `GAPS.md`, `docs/plans/`, `*-roadmap.md`.
   The end state belongs in `docs/target-architecture.md`; the order and the timing do not belong in the repository.
-- **Plan headings** (DC003): Next steps, TODO, Future work, Roadmap, Phase N, Milestones, Open questions, Progress,
+- **Plan headings** (DC003): Next steps, TODO, Future work, Roadmap, Phase N, Milestones, Open questions, a bare Plan or Progress,
   Backlog. A doc describes what is; when something is not built yet, say that in one line where it matters.
 - **History.** How a thing was built, what was tried first, which agent did what: git and the PR record it.
 - **Undecided comparisons.** When a comparison ends in a decision, the ADR keeps the options that were weighed.

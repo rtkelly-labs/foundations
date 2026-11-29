@@ -340,7 +340,7 @@ internal static partial class Markdown
 
 internal static partial class Rules
 {
-    [GeneratedRegex(@"^\s{0,3}#{1,6}\s+((?:next steps?|to-?do|future work|roadmap|phase \d+|milestones?|open questions|progress|backlog|implementation plan|plan)\b.*)$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^\s{0,3}#{1,6}\s+((?:next steps?|to-?do|future work|roadmap|phase \d+|milestones?|open questions|backlog|implementation plan)\b.*|(?:plan|progress)\s*:?\s*)$", RegexOptions.IgnoreCase)]
     public static partial Regex PlanHeading();
 
     [GeneratedRegex(@"(^|/)((plan|roadmap|todo|backlog|gaps)\.mdx?$|[^/]*-roadmap\.mdx?$|plans/)", RegexOptions.IgnoreCase)]
