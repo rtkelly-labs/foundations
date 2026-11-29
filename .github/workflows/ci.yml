@@ -56,6 +56,40 @@ jobs:
             exit 1
           fi
 
+  # The docs check passes a repository that follows docs/repo-docs.md, catches each rule in one that does not, and
+  # holds this repository to its own standard.
+  docs:
+    name: docs
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    env:
+      DOTNET_NOLOGO: "true"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: 11.0.x
+      - name: This repository follows its own standard
+        run: dotnet run dotnet/scripts/docs-check.cs -- . --strict --github
+      - name: A conforming repository passes
+        run: dotnet run dotnet/scripts/docs-check.cs -- tests/docs/good --strict
+      - name: Each rule fires on a repository that breaks it
+        run: |
+          set -euo pipefail
+          if out="$(dotnet run dotnet/scripts/docs-check.cs -- tests/docs/bad)"; then
+            echo "::error::The bad fixture passed."
+            exit 1
+          fi
+          echo "${out}"
+          for rule in DC001 DC002 DC003 DC005 DC006 DC007; do
+            grep -q "${rule}" <<< "${out}" || { echo "::error::${rule} did not fire."; exit 1; }
+          done
+
   # Squash merges take the pull request title as the commit subject, so it follows Conventional Commits.
   pr-title:
     name: pr-title
