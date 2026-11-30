@@ -1,0 +1,73 @@
+name: docs
+
+# Reusable docs check: runs dotnet/scripts/docs-check.cs from this repository against the caller's Markdown.
+# Works in any repository, C# or not; it needs no global.json.
+#
+#   docs:
+#     permissions:
+#       contents: read
+#     uses: rtkelly-labs/foundations/.github/workflows/docs.yml@<sha>
+#     with:
+#       foundations-ref: <sha>   # the same SHA as in `uses:`
+#       strict: false           # true once the repository has no warnings
+
+on:
+  workflow_call:
+    inputs:
+      foundations-ref:
+        description: The foundations commit to take the script from. Pass the SHA used in `uses:`.
+        type: string
+        required: true
+      strict:
+        description: Fail on warnings as well as errors.
+        type: boolean
+        default: false
+      root:
+        description: The folder to check, relative to the repository root.
+        type: string
+        default: "."
+
+permissions: {}
+
+jobs:
+  docs:
+    name: docs
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    env:
+      DOTNET_NOLOGO: "true"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+      ROOT: ${{ inputs.root }}
+      STRICT: ${{ inputs.strict }}
+    steps:
+      # Fetch the checker before the caller, so the caller's tree, including any .foundations folder of its own,
+      # is checked as committed.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: rtkelly-labs/foundations
+          ref: ${{ inputs.foundations-ref }}
+          path: .foundations
+          persist-credentials: false
+      - name: Copy the checker out of the workspace
+        run: |
+          set -euo pipefail
+          mkdir -p "${RUNNER_TEMP}/docs-check"
+          cp .foundations/dotnet/scripts/docs-check.cs "${RUNNER_TEMP}/docs-check/"
+          rm -rf .foundations
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: 11.0.x
+      # Run from outside the workspace, so the caller's global.json does not choose the SDK.
+      - name: Check docs
+        run: |
+          set -euo pipefail
+          tool="${RUNNER_TEMP}/docs-check"
+          args=("${GITHUB_WORKSPACE}/${ROOT}" --github)
+          if [[ "${STRICT}" == "true" ]]; then args+=(--strict); fi
+          cd "${tool}"
+          dotnet run docs-check.cs -- "${args[@]}"

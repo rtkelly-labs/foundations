@@ -11,6 +11,9 @@ through mechanisms it already uses, pinned to one commit, instead of keeping its
 | `dotnet/scripts/coverage-floor.cs` | Line and branch coverage ratchet over coverlet JSON reports | Run by the reusable workflow |
 | `dotnet/scripts/require-jobs-succeeded.cs` | Fails unless every needed job succeeded or was skipped | `dotnet run` from an aggregate `ci` job |
 | `.github/workflows/dotnet-ci.yml` | Reusable workflow: analyze, format, sharded tests with coverage, coverage ratchet | `uses:` from the repo's CI |
+| `docs/repo-docs.md` | The docs standard: what a repository's docs hold, what stays out, how links work | Read it; the check covers the rules a script can decide |
+| `dotnet/scripts/docs-check.cs` | Checks Markdown against the docs standard: links, plan headings, plan files, word budgets, forbidden text | `dotnet run`, or the docs workflow |
+| `.github/workflows/docs.yml` | Reusable workflow running the docs check; works in any repository | `uses:` from the repo's CI |
 
 ## Adopting it in a C# repo
 
@@ -127,6 +130,24 @@ jobs:
 
 The jobs report as `<caller job> / analyze`, `<caller job> / format`, `<caller job> / dotnet (<shard>)` and
 `<caller job> / dotnet-coverage`. Make the aggregate `ci` job the required check, not these.
+
+## Checking docs
+
+Any repository, C# or not, can run the docs check from its CI:
+
+```yaml
+jobs:
+  docs:
+    permissions:
+      contents: read
+    uses: rtkelly-labs/foundations/.github/workflows/docs.yml@<sha>
+    with:
+      foundations-ref: <sha>
+```
+
+Errors (links that leave the repository or are broken, forbidden text) fail the job. Warnings (plan headings,
+plan files, word budgets) fail it only with `strict: true`. `.docs-check.json` at the repository root ignores
+paths, changes budgets and lists forbidden text; see [docs/repo-docs.md](docs/repo-docs.md).
 
 ## Updating
 
