@@ -50,6 +50,11 @@ _exclude:
     /tests
     [% endif %]
 
+    [# .NET CLI entry point: only for the cli archetype. #]
+    [% if not (dotnet and starter and dotnet_archetype == 'cli') %]
+    /src/[[ project_name ]]/Program.cs
+    [% endif %]
+
     [# TypeScript baseline: lint and compiler settings. #]
     [% if not ts %]
     /[[ ts_root ]]eslint.config.mjs

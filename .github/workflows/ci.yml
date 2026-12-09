@@ -147,7 +147,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: dotnet, stack: dotnet, archetype: vite-ui, design_system: "true" }
+          - { name: dotnet, stack: dotnet, archetype: vite-ui, design_system: "true", dotnet_archetype: library }
+          - { name: dotnet-cli, stack: dotnet, archetype: vite-ui, design_system: "true", dotnet_archetype: cli }
           - { name: vite-ui, stack: ts-ui, archetype: vite-ui, design_system: "true" }
           - { name: vite-ui-plain, stack: ts-ui, archetype: vite-ui, design_system: "false" }
           - { name: next-ui, stack: ts-ui, archetype: next-ui, design_system: "true" }
@@ -158,6 +159,7 @@ jobs:
       STACK: ${{ matrix.stack }}
       ARCHETYPE: ${{ matrix.archetype }}
       DESIGN_SYSTEM: ${{ matrix.design_system }}
+      DOTNET_ARCHETYPE: ${{ matrix.dotnet_archetype || 'library' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -183,6 +185,7 @@ jobs:
             -d project_name=SampleApp \
             -d stack="${STACK}" \
             -d ts_archetype="${ARCHETYPE}" \
+            -d dotnet_archetype="${DOTNET_ARCHETYPE}" \
             -d use_design_system="${DESIGN_SYSTEM}" \
             . "${RUNNER_TEMP}/starter"
       - name: Restore, build, test and format-check the .NET starter
@@ -195,6 +198,9 @@ jobs:
           dotnet build SampleApp.slnx -c Release
           dotnet test --solution SampleApp.slnx -c Release --no-build
           dotnet format SampleApp.slnx --verify-no-changes
+          if [ "${DOTNET_ARCHETYPE}" = cli ]; then
+            dotnet run --project src/SampleApp -c Release --no-build -- world
+          fi
       - name: Install, lint, typecheck, test and build the TypeScript starter
         if: matrix.stack == 'ts-ui'
         working-directory: ${{ runner.temp }}/starter

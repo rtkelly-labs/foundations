@@ -8,4 +8,7 @@
     <IsRoslynComponent>true</IsRoslynComponent>
 [% endif %][% if is_packable %]    <IsPackable>true</IsPackable>
 [% endif %]  </PropertyGroup>
-</Project>
+[% if dotnet_archetype == 'cli' %]  <ItemGroup>
+    <InternalsVisibleTo Include="[[ project_name ]].Tests" />
+  </ItemGroup>
+[% endif %]</Project>
