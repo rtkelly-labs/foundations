@@ -34,7 +34,7 @@ infrastructure by hand. `foundations` provides that through three complementary 
 adjacent concerns to dedicated tools and wires them in rather than duplicating them:
 
 - **Test-structure guardrails and evidence:** Rules governing test structure, edit-time agent hooks, and baseline
-  ratchets belong in dedicated guardrail tooling (such as Diffra Guardrails). `foundations` integrates those tools
+  ratchets belong in dedicated guardrail tooling. `foundations` integrates those tools
   into its reusable workflows and starter templates so new repositories inherit them by default.
 - **Repository governance:** Account-level policies, rulesets, community health files, and cross-repository drift
   management live outside `foundations`.

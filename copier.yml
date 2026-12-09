@@ -186,7 +186,7 @@ use_design_system:
 
 guardrails_mode:
   type: str
-  help: Diffra Guardrails test-structure enforcement mode.
+  help: Test-structure guardrail enforcement mode.
   choices:
     Report only (recommended for initial rollout): report
     Gate new and changed tests: gate
