@@ -8,6 +8,7 @@ through mechanisms it already uses, pinned to one commit, instead of keeping its
 | `dotnet/Common.props` | Shared MSBuild settings: nullable on, warnings as errors, every analyzer on, deterministic builds, isolation from outer checkouts, banned APIs | Imported first from `Directory.Build.props` |
 | `dotnet/Common.Pack.props` | Opt-in NuGet packing & SourceLink defaults | Imported after `Common.props` in packable repos |
 | `dotnet/Common.Tests.props` | Opt-in test project defaults (MTP, non-packable, test `NoWarn`) | Imported in `tests/Directory.Build.props` |
+| `dotnet/Common.Cli.props` | Opt-in CLI settings: native AOT or ReadyToRun by `CliDistribution`, AOT analyzers, no reflection JSON, invariant globalization | Imported from the CLI's csproj after it sets `CliDistribution` |
 | `dotnet/Common.targets` | Sets `PrivateAssets` on Paket's package references after restore | Imported from `Directory.Build.targets` |
 | `dotnet/BannedSymbols.txt` | APIs every repo bans (legacy collections, `Console.Write*`, `Task.Run`, `DateTime.Now`/wall clock) | Added by `Common.props`. A repo adds more in its own root `BannedSymbols.txt` |
 | `dotnet/base-packages.json` | Canonical Paket `Main`-group headers, base package pin policies, coupled pairs, and version floors | Read by `check-conformance.cs` |

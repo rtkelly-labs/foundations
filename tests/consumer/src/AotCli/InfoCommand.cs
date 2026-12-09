@@ -1,0 +1,40 @@
+using System.Reflection;
+using System.Text.Json;
+using DotMake.CommandLine;
+using Spectre.Console;
+
+namespace AotCli;
+
+/// <summary><c>info</c>: describes the tool, as a table or as JSON through the source-generated context.</summary>
+[CliCommand(Name = "info", Description = "Describe this tool.", Parent = typeof(RootCommand))]
+internal sealed class InfoCommand
+{
+    /// <summary>Write JSON instead of a table.</summary>
+    [CliOption(Description = "Write JSON")]
+    public bool Json { get; set; }
+
+    /// <summary>Writes the description.</summary>
+    public void Run(CliContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        var document = Describe();
+        if (Json)
+        {
+            context.Output.WriteLine(JsonSerializer.Serialize(document, CliJsonContext.Default.InfoDocument));
+            return;
+        }
+
+        var table = new Table().AddColumn("Key").AddColumn("Value");
+        table.AddRow("name", Markup.Escape(document.Name));
+        table.AddRow("version", Markup.Escape(document.Version));
+        table.AddRow("commands", Markup.Escape(string.Join(", ", document.Commands)));
+        Consoles.For(context.Output).Write(table);
+    }
+
+    /// <summary>The tool's name, version and commands.</summary>
+    internal static InfoDocument Describe()
+    {
+        var version = typeof(InfoCommand).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "0.0.0";
+        return new InfoDocument("aotcli", version.Split('+')[0], ["greet", "info", "stats"]);
+    }
+}
