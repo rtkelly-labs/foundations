@@ -1,4 +1,8 @@
 {
   "extends": "@rtkelly-labs/foundations-ts/tsconfig.[% if ts_archetype == 'ts-lib' %]base[% else %]react[% endif %].json",
-  "include": ["src"]
-}
+[% if ts_archetype == 'next-ui' %]  "compilerOptions": {
+    "plugins": [{ "name": "next" }]
+  },
+  "include": ["src", "next-env.d.ts", ".next/types/**/*.ts"]
+[% else %]  "include": ["src"]
+[% endif %]}

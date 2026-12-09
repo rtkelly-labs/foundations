@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 describe('[[ project_name ]] starter', () => {
-  it('verifies starter test wiring with Diffra Guardrails markers', () => {
+  it('verifies starter test wiring with guardrail markers', () => {
     // Arrange
     const expected = '[[ project_name ]]';
 
