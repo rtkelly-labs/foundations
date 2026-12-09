@@ -124,7 +124,7 @@ jobs:
       - name: Render and verify dotnet, ts-ui and fullstack templates
         run: |
           set -euo pipefail
-          sha="2da88415fca43143c9a4e0a81bf7787cea38ee33"
+          sha="b7d0698ca3c747b7616361ea1cbf1e759a866e59"
           for stack in dotnet ts-ui fullstack; do
             out="${RUNNER_TEMP}/template-${stack}"
             ~/.local/bin/copier copy --defaults --vcs-ref HEAD \
@@ -134,6 +134,78 @@ jobs:
               . "${out}"
             dotnet run dotnet/scripts/check-conformance.cs -- --repo "${out}" --require-answers --expected-sha "${sha}" --base-packages dotnet/base-packages.json
           done
+
+  # Conformance only reads a rendered repository. This builds one: restore, lint, typecheck, test and build every
+  # starter, so a template that renders but cannot install or compile fails here, not in a new repository.
+  template-builds:
+    name: template-builds (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: dotnet, stack: dotnet, archetype: vite-ui, design_system: "true" }
+          - { name: vite-ui, stack: ts-ui, archetype: vite-ui, design_system: "true" }
+          - { name: vite-ui-plain, stack: ts-ui, archetype: vite-ui, design_system: "false" }
+          - { name: next-ui, stack: ts-ui, archetype: next-ui, design_system: "true" }
+          - { name: ts-lib, stack: ts-ui, archetype: ts-lib, design_system: "false" }
+    env:
+      DOTNET_NOLOGO: "true"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+      STACK: ${{ matrix.stack }}
+      ARCHETYPE: ${{ matrix.archetype }}
+      DESIGN_SYSTEM: ${{ matrix.design_system }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        if: matrix.stack == 'dotnet'
+        with:
+          global-json-file: tests/consumer/global.json
+      - uses: pnpm/action-setup@a3252b78c470c02df07e9d59298aecedc3ccdd6d # v3.0.0
+        if: matrix.stack == 'ts-ui'
+        with:
+          version: 12.18.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: matrix.stack == 'ts-ui'
+        with:
+          node-version: "24"
+      - name: Install Copier
+        run: python3 -m pip install --user copier==9.19.1
+      - name: Render the starter
+        run: |
+          set -euo pipefail
+          ~/.local/bin/copier copy --defaults --vcs-ref HEAD \
+            -d project_name=SampleApp \
+            -d stack="${STACK}" \
+            -d ts_archetype="${ARCHETYPE}" \
+            -d use_design_system="${DESIGN_SYSTEM}" \
+            . "${RUNNER_TEMP}/starter"
+      - name: Restore, build, test and format-check the .NET starter
+        if: matrix.stack == 'dotnet'
+        working-directory: ${{ runner.temp }}/starter
+        run: |
+          set -euo pipefail
+          dotnet tool restore
+          dotnet paket install
+          dotnet build SampleApp.slnx -c Release
+          dotnet test --solution SampleApp.slnx -c Release --no-build
+          dotnet format SampleApp.slnx --verify-no-changes
+      - name: Install, lint, typecheck, test and build the TypeScript starter
+        if: matrix.stack == 'ts-ui'
+        working-directory: ${{ runner.temp }}/starter
+        run: |
+          set -euo pipefail
+          pnpm install
+          pnpm run lint
+          pnpm run lint:fs
+          pnpm run typecheck
+          pnpm run test
+          pnpm run build
 
   # Squash merges take the pull request title as the commit subject, so it follows Conventional Commits.
   pr-title:

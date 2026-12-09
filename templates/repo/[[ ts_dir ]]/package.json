@@ -3,17 +3,26 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "packageManager": "pnpm@12.18.0",
   "engines": {
     "node": ">=22"
   },
-  "scripts": {
+[% if ts_archetype == 'ts-lib' %]  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+[% endif %]  "scripts": {
 [% if ts_archetype == 'vite-ui' %]    "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
 [% elif ts_archetype == 'next-ui' %]    "dev": "next dev",
     "build": "next build",
-    "start": "next start",
-[% else %]    "build": "tsc",
+[% else %]    "build": "tsc -p tsconfig.build.json",
 [% endif %]    "typecheck": "tsc --noEmit",
     "lint": "eslint --max-warnings 0 .",
     "lint:fs": "ls-lint",
@@ -28,14 +37,18 @@
 [% endif %]  },
   "devDependencies": {
     "@ls-lint/ls-lint": "^2.3.2",
-    "@rtkelly-labs/foundations-ts": "^0.1.0",
-    "@types/node": "^24.13.2",
+    "@rtkelly-labs/foundations-ts": "github:rtkelly-labs/foundations#[[ foundations_sha ]]&path:/ts",
+[% if ts_archetype != 'ts-lib' and use_design_system %][% if ts_archetype == 'vite-ui' %]    "@tailwindcss/vite": "^4.3.3",
+[% else %]    "@tailwindcss/postcss": "^4.3.3",
+[% endif %]    "@tailwindcss/typography": "^0.5.20",
+[% endif %]    "@types/node": "^24.13.2",
 [% if ts_archetype != 'ts-lib' %]    "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.4",
 [% endif %][% if ts_archetype == 'vite-ui' %]    "@vitejs/plugin-react": "^6.0.3",
 [% endif %]    "eslint": "^10.8.1",
 [% if ts_archetype != 'ts-lib' %]    "eslint-plugin-jsx-a11y": "^6.10.2",
     "eslint-plugin-react-hooks": "^7.1.1",
+[% endif %][% if ts_archetype != 'ts-lib' and use_design_system %]    "tailwindcss": "^4.3.3",
 [% endif %]    "typescript": "^6.0.3",
     "typescript-eslint": "^8.67.0",
 [% if ts_archetype == 'vite-ui' %]    "vite": "^8.1.1",

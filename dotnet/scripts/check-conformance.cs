@@ -129,7 +129,7 @@ if (checkDotnet)
 
 if (checkTs)
 {
-    CheckTsConformance(repoDir, tsDirFull, tsDirRelative, findings);
+    CheckTsConformance(repoDir, tsDirFull, tsDirRelative, findings, observedShas);
 }
 
 CheckWorkflowPins(repoDir, findings, observedShas);
@@ -495,7 +495,8 @@ static bool TryParseVersion(string text, out Version version)
     return Version.TryParse(normalized, out version!);
 }
 
-static void CheckTsConformance(string repoDir, string tsDirFull, string tsDirRelative, List<string> findings)
+static void CheckTsConformance(
+    string repoDir, string tsDirFull, string tsDirRelative, List<string> findings, Dictionary<string, string> observedShas)
 {
     var prefix = tsDirRelative == "." ? string.Empty : $"{tsDirRelative}/";
     var pkgPath = Path.Combine(tsDirFull, "package.json");
@@ -523,6 +524,38 @@ static void CheckTsConformance(string repoDir, string tsDirFull, string tsDirRel
             if (!hasScripts || !scripts.TryGetProperty("typecheck", out _))
             {
                 findings.Add($"{prefix}package.json is missing a 'typecheck' script.");
+            }
+
+            // ts-ci's pnpm setup reads the pnpm version from here; without it the job cannot install.
+            var packageManager = doc.RootElement.TryGetProperty("packageManager", out var pm) ? pm.GetString() : null;
+            if (packageManager is null || !packageManager.StartsWith("pnpm@", StringComparison.Ordinal))
+            {
+                findings.Add($"{prefix}package.json must set \"packageManager\": \"pnpm@<version>\".");
+            }
+
+            // The shared TypeScript config is pinned to a foundations commit, which must match every other pin.
+            foreach (var section in new[] { "dependencies", "devDependencies" })
+            {
+                if (!doc.RootElement.TryGetProperty(section, out var deps)
+                    || !deps.TryGetProperty("@rtkelly-labs/foundations-ts", out var spec))
+                {
+                    continue;
+                }
+
+                var match = Regex.Match(spec.GetString() ?? string.Empty, @"rtkelly-labs/foundations#([0-9a-fA-F]+)");
+                if (!match.Success)
+                {
+                    continue;
+                }
+
+                if (IsFullSha(match.Groups[1].Value))
+                {
+                    observedShas[$"{prefix}package.json"] = match.Groups[1].Value;
+                }
+                else
+                {
+                    findings.Add($"{prefix}package.json pins @rtkelly-labs/foundations-ts to '{match.Groups[1].Value}' instead of a 40-character commit SHA.");
+                }
             }
         }
         catch (JsonException ex)

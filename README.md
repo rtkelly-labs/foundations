@@ -14,7 +14,7 @@ through mechanisms it already uses, pinned to one commit, instead of keeping its
 | `dotnet/scripts/coverage-floor.cs` | Line and branch coverage ratchet over coverlet JSON reports | Run by the reusable workflow |
 | `dotnet/scripts/require-jobs-succeeded.cs` | Fails unless every needed job succeeded or was skipped | `dotnet run` from an aggregate `ci` job |
 | `dotnet/scripts/check-conformance.cs` | Verifies Copier answers, pinned SHA parity, Paket, `.slnx`, and TS UI invariants | `dotnet run` in CI or locally |
-| `ts/` | Shared TypeScript (`tsconfig.*.json`), ESLint (`base.mjs`, `react.mjs`), and `ls-lint.yml` baseline (`@rtkelly-labs/foundations-ts`) | Extended from `tsconfig.json` and `eslint.config.mjs` |
+| `ts/` | Shared TypeScript (`tsconfig.*.json`), ESLint (`base.mjs`, `react.mjs`), and `ls-lint.yml` baseline (`@rtkelly-labs/foundations-ts`) | Installed from this repo at a pinned commit (`github:rtkelly-labs/foundations#<sha>&path:/ts`; not on npm yet), then extended from `tsconfig.json` and `eslint.config.mjs` |
 | `copier.yml` + `templates/repo/` | Interactive Copier quiz templates (`.NET`, `TS UI`, `fullstack`) with ongoing `copier update` merges | `uvx copier copy` / `uvx copier update` |
 | `.github/workflows/dotnet-ci.yml` | Reusable .NET workflow: analyze, format, sharded tests with coverage, coverage ratchet | `uses:` from the repo's CI |
 | `.github/workflows/ts-ci.yml` | Reusable TypeScript UI workflow: pnpm install, lint, typecheck, test, build, optional token check | `uses:` from the repo's CI |
@@ -173,13 +173,15 @@ paths, changes budgets and lists forbidden text; see [docs/repo-docs.md](docs/re
 
 ## Updating
 
-Bump the SHA in three places, all in one pull request:
+Bump the SHA everywhere it appears, all in one pull request:
 
-- the `uses:` ref
+- the `uses:` refs
 - the `paket.dependencies` lines
 - `paket.lock`, by running `dotnet paket update --group Build`
+- the `@rtkelly-labs/foundations-ts` entry in each `package.json`, then `pnpm install`
+- `foundations_sha` in `.copier-answers.yml`
 
-Dependency bots do not update Paket `github` pins.
+`check-conformance.cs` fails when any two of these disagree. Dependency bots do not update Paket `github` pins.
 
 ## Licence
 

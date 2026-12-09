@@ -1,0 +1,5 @@
+[% if use_design_system %]@import "@rtkelly-labs/design-system/styles.css";
+[% else %]:root {
+  color-scheme: light dark;
+}
+[% endif %]

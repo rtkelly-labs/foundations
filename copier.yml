@@ -24,6 +24,8 @@ _exclude:
     [%- set ts = stack in ['ts-ui', 'fullstack'] %]
     [%- set starter = scaffold_starter_projects %]
     [%- set vite = ts and ts_archetype == 'vite-ui' %]
+    [%- set next = ts and ts_archetype == 'next-ui' %]
+    [%- set ts_lib = ts and ts_archetype == 'ts-lib' %]
     [%- set ts_root = '' if not ts_dir or ts_dir == '.' else ts_dir ~ '/' %]
 
     [# Starter projects: CI workflow. #]
@@ -60,9 +62,27 @@ _exclude:
     /[[ ts_root ]]src/starter.test.ts
     [% endif %]
 
-    [# Vite starter project: Vite config. #]
+    [# Vite starter app: config, page shell and entry point. #]
     [% if not (vite and starter) %]
     /[[ ts_root ]]vite.config.ts
+    /[[ ts_root ]]index.html
+    /[[ ts_root ]]src/main.tsx
+    /[[ ts_root ]]src/App.tsx
+    /[[ ts_root ]]src/index.css
+    /[[ ts_root ]]src/vite-env.d.ts
+    [% endif %]
+
+    [# Next static starter app: static-export config, PostCSS and the app router shell. #]
+    [% if not (next and starter) %]
+    /[[ ts_root ]]next.config.mjs
+    /[[ ts_root ]]postcss.config.mjs
+    /[[ ts_root ]]src/app
+    [% endif %]
+
+    [# TypeScript library starter: build config and entry point. #]
+    [% if not (ts_lib and starter) %]
+    /[[ ts_root ]]tsconfig.build.json
+    /[[ ts_root ]]src/index.ts
     [% endif %]
 
     [# Folders the blocks above can leave empty. #]
@@ -171,7 +191,7 @@ guardrails_mode:
 foundations_sha:
   type: str
   help: Full 40-character commit SHA of rtkelly-labs/foundations to pin.
-  default: "2da88415fca43143c9a4e0a81bf7787cea38ee33"
+  default: "b7d0698ca3c747b7616361ea1cbf1e759a866e59"
   validator: "[% if foundations_sha | length != 40 %]Provide a full 40-character commit SHA.[% endif %]"
 
 scaffold_starter_projects:
