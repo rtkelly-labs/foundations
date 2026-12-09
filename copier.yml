@@ -11,15 +11,27 @@ _envops:
   keep_trailing_newline: true
 # Every file under templates/repo is rendered, so no file needs a .jinja suffix.
 _templates_suffix: ""
-# Which files a repository gets lives here, not in template file names. Paths in templates/repo may use [[ answers ]]
-# but never [% blocks %]; CI enforces that. Patterns are gitignore-style and match rendered destination paths.
+# Which files a repository gets is decided here, not in template file names. Paths in templates/repo may use
+# [[ answers ]] but never [% blocks %]; CI enforces that.
+#
+# Read it as a manifest: each block names a feature and the files it brings. A file is left out when its feature is
+# off. A file in no block goes to every repository. Patterns are gitignore-style, match rendered destination paths,
+# and never end in "/" (Copier matches them as plain strings). Blank lines are ignored.
 _exclude:
   - |
+    [#- Features, from the answers. #]
     [%- set dotnet = stack in ['dotnet', 'fullstack'] %]
     [%- set ts = stack in ['ts-ui', 'fullstack'] %]
     [%- set starter = scaffold_starter_projects %]
+    [%- set vite = ts and ts_archetype == 'vite-ui' %]
     [%- set ts_root = '' if not ts_dir or ts_dir == '.' else ts_dir ~ '/' %]
-    [% if not starter %]/.github[% endif %]
+
+    [# Starter projects: CI workflow. #]
+    [% if not starter %]
+    /.github
+    [% endif %]
+
+    [# .NET baseline: build settings, SDK and tool pins. #]
     [% if not dotnet %]
     /.config
     /.globalconfig
@@ -27,24 +39,42 @@ _exclude:
     /Directory.Build.targets
     /global.json
     [% endif %]
+
+    [# .NET starter projects: solution, Paket, src and tests. #]
     [% if not (dotnet and starter) %]
     /[[ project_name ]].slnx
     /paket.dependencies
     /src/[[ project_name ]]
     /tests
     [% endif %]
+
+    [# TypeScript baseline: lint and compiler settings. #]
     [% if not ts %]
     /[[ ts_root ]]eslint.config.mjs
     /[[ ts_root ]]tsconfig.json
     [% endif %]
+
+    [# TypeScript starter project: package and starter test. #]
     [% if not (ts and starter) %]
     /[[ ts_root ]]package.json
     /[[ ts_root ]]src/starter.test.ts
     [% endif %]
-    [% if not (ts and starter and ts_archetype == 'vite-ui') %]/[[ ts_root ]]vite.config.ts[% endif %]
-    [% if ts_root and not ts %]/[[ ts_dir ]][% endif %]
-    [% if ts_root and not (ts and starter) %]/[[ ts_root ]]src[% endif %]
-    [% if not (dotnet and starter) and not (ts and starter and not ts_root) %]/src[% endif %]
+
+    [# Vite starter project: Vite config. #]
+    [% if not (vite and starter) %]
+    /[[ ts_root ]]vite.config.ts
+    [% endif %]
+
+    [# Folders the blocks above can leave empty. #]
+    [% if ts_root and not ts %]
+    /[[ ts_dir ]]
+    [% endif %]
+    [% if ts_root and not (ts and starter) %]
+    /[[ ts_root ]]src
+    [% endif %]
+    [% if not (dotnet and starter) and not (ts and starter and not ts_root) %]
+    /src
+    [% endif %]
 
 project_name:
   type: str
