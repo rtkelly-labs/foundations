@@ -90,6 +90,39 @@ jobs:
             grep -q "${rule}" <<< "${out}" || { echo "::error::${rule} did not fire."; exit 1; }
           done
 
+  # Render every Copier stack template into a scratch directory and verify it passes conformance.
+  templates:
+    name: templates
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      DOTNET_NOLOGO: "true"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          global-json-file: tests/consumer/global.json
+      - name: Install Copier
+        run: python3 -m pip install --user copier==9.19.1
+      - name: Render and verify dotnet, ts-ui and fullstack templates
+        run: |
+          set -euo pipefail
+          sha="2da88415fca43143c9a4e0a81bf7787cea38ee33"
+          for stack in dotnet ts-ui fullstack; do
+            out="${RUNNER_TEMP}/template-${stack}"
+            ~/.local/bin/copier copy --defaults --vcs-ref HEAD \
+              -d project_name=SampleApp \
+              -d stack="${stack}" \
+              -d foundations_sha="${sha}" \
+              . "${out}"
+            dotnet run dotnet/scripts/check-conformance.cs -- --repo "${out}" --require-answers --expected-sha "${sha}" --base-packages dotnet/base-packages.json
+          done
+
   # Squash merges take the pull request title as the commit subject, so it follows Conventional Commits.
   pr-title:
     name: pr-title

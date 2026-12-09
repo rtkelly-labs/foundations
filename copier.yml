@@ -1,0 +1,114 @@
+_min_copier_version: "9.0.0"
+_subdirectory: templates/repo
+_answers_file: .copier-answers.yml
+_envops:
+  block_start_string: "[%"
+  block_end_string: "%]"
+  variable_start_string: "[["
+  variable_end_string: "]]"
+  comment_start_string: "[#"
+  comment_end_string: "#]"
+  keep_trailing_newline: true
+
+project_name:
+  type: str
+  help: Repository / project name (e.g. MyLibrary, MyCli, MyApp).
+  validator: "[% if not project_name or ' ' in project_name %]Project name must be non-empty and contain no spaces.[% endif %]"
+
+repo_owner:
+  type: str
+  help: GitHub owner or organization for repository metadata.
+  default: rtkelly-labs
+
+stack:
+  type: str
+  help: Which engineering stack does this repository use?
+  choices:
+    .NET (C# + Paket + .slnx): dotnet
+    TypeScript UI (pnpm + React + ESLint): ts-ui
+    Full-stack (.NET + TypeScript UI): fullstack
+  default: dotnet
+
+dotnet_archetype:
+  type: str
+  help: Primary .NET project shape.
+  when: "[[ stack in ['dotnet', 'fullstack'] ]]"
+  choices:
+    Library (NuGet package): library
+    CLI tool (DotMake + Spectre.Console): cli
+    Roslyn source generator: source-generator
+  default: library
+
+solution_format:
+  type: str
+  help: Solution file format.
+  when: "[[ stack in ['dotnet', 'fullstack'] ]]"
+  choices:
+    XML solution (.slnx) — recommended: slnx
+  default: slnx
+
+dotnet_sdk_version:
+  type: str
+  help: Pinned .NET SDK version in global.json.
+  when: "[[ stack in ['dotnet', 'fullstack'] ]]"
+  default: "11.0.100"
+
+paket_version:
+  type: str
+  help: Pinned local Paket tool version in .config/dotnet-tools.json.
+  when: "[[ stack in ['dotnet', 'fullstack'] ]]"
+  default: "12.0.0"
+
+coverage_floor:
+  type: int
+  help: Initial combined line+branch coverage floor (%) for the ratchet.
+  when: "[[ stack in ['dotnet', 'fullstack'] ]]"
+  default: 80
+
+is_packable:
+  type: bool
+  help: Does this repository publish NuGet packages (imports Common.Pack.props)?
+  when: "[[ stack in ['dotnet', 'fullstack'] ]]"
+  default: "[[ dotnet_archetype in ['library', 'source-generator'] ]]"
+
+ts_archetype:
+  type: str
+  help: Primary TypeScript UI / package shape.
+  when: "[[ stack in ['ts-ui', 'fullstack'] ]]"
+  choices:
+    Vite React SPA: vite-ui
+    Next.js React App: next-ui
+    TypeScript library: ts-lib
+  default: vite-ui
+
+ts_dir:
+  type: str
+  help: Directory for the TypeScript project ('.' for repo root, or 'frontend' in a full-stack repo).
+  when: "[[ stack in ['ts-ui', 'fullstack'] ]]"
+  default: "[% if stack == 'ts-ui' %].[% else %]frontend[% endif %]"
+
+use_design_system:
+  type: bool
+  help: Include @rtkelly-labs/design-system and lucide-react?
+  when: "[[ stack in ['ts-ui', 'fullstack'] and ts_archetype != 'ts-lib' ]]"
+  default: true
+
+guardrails_mode:
+  type: str
+  help: Diffra Guardrails test-structure enforcement mode.
+  choices:
+    Report only (recommended for initial rollout): report
+    Gate new and changed tests: gate
+    Disabled: off
+  default: report
+
+foundations_sha:
+  type: str
+  help: Full 40-character commit SHA of rtkelly-labs/foundations to pin.
+  default: "2da88415fca43143c9a4e0a81bf7787cea38ee33"
+  validator: "[% if foundations_sha | length != 40 %]Provide a full 40-character commit SHA.[% endif %]"
+
+scaffold_starter_projects:
+  type: bool
+  help: Generate starter solution/src/tests projects? Choose No when retrofitting an existing repository.
+  default: true

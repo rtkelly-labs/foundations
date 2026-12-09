@@ -1,0 +1,60 @@
+# .ls-lint.yml
+# Bans shell (.sh, .bash, .zsh) and PowerShell (.ps1, .psm1) scripts across all repositories.
+ls:
+  .sh: exists:0
+  .*.sh: exists:0
+  .bash: exists:0
+  .*.bash: exists:0
+  .zsh: exists:0
+  .*.zsh: exists:0
+  .ps1: exists:0
+  .*.ps1: exists:0
+  .psm1: exists:0
+  .*.psm1: exists:0
+  .py: exists:0
+  .pyi: exists:0
+  "**":
+    .sh: exists:0
+    .*.sh: exists:0
+    .bash: exists:0
+    .*.bash: exists:0
+    .zsh: exists:0
+    .*.zsh: exists:0
+    .ps1: exists:0
+    .*.ps1: exists:0
+    .psm1: exists:0
+    .*.psm1: exists:0
+    .py: exists:0
+[% if stack == 'ts-ui' and ts_archetype != 'ts-lib' %]    .css: exists:0
+[% endif %]  scripts:
+    .dir: regex:.*
+    .md: regex:.*
+    .json: regex:.*
+    .yml: regex:.*
+    .yaml: regex:.*
+[% if stack in ['dotnet', 'fullstack'] %]    .cs: regex:.*
+[% endif %][% if stack in ['ts-ui', 'fullstack'] %]    .ts: regex:.*
+    .mjs: regex:.*
+[% endif %]    .*: exists:0
+
+ignore:
+  - .git
+  - node_modules
+  - "**/node_modules"
+  - temp
+  - .temp
+  - "**/temp"
+  - .worktrees
+  - paket-files
+  - bin
+  - "**/bin"
+  - obj
+  - "**/obj"
+  - dist
+  - "**/dist"
+  - build
+  - .next
+  - out
+[% if stack == 'ts-ui' and ts_archetype != 'ts-lib' %]  - src/index.css
+  - src/app/globals.css
+[% endif %]

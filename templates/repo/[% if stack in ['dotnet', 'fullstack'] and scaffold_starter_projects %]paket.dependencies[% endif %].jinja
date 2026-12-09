@@ -1,0 +1,34 @@
+source https://api.nuget.org/v3/index.json
+
+// foundations:base:begin
+storage: none
+strategy: min
+lowest_matching: true
+framework: net11.0
+
+// Analyzers: a new rule is a build error (warnings are errors), so upgrades are deliberate.
+nuget Microsoft.CodeAnalysis.BannedApiAnalyzers = 5.6.0
+[% if dotnet_archetype == 'cli' %]
+// CLI framework
+nuget DotMake.CommandLine = 3.7.0
+nuget Spectre.Console = 0.57.2
+nuget System.CommandLine = 2.0.13
+[% endif %]
+// Tests: xunit.v3.mtp-v2 and TrxReport stay pinned together.
+nuget xunit.v3.mtp-v2 = 4.0.3
+nuget Microsoft.Testing.Extensions.TrxReport = 2.5.2
+nuget coverlet.MTP ~> 10.1 lowest_matching: false
+// foundations:base:end
+
+// Repo-specific dependencies below (never touched by foundations).
+
+group Build
+  github rtkelly-labs/foundations:[[ foundations_sha ]] dotnet/Common.props
+[% if is_packable %]  github rtkelly-labs/foundations:[[ foundations_sha ]] dotnet/Common.Pack.props
+[% endif %]  github rtkelly-labs/foundations:[[ foundations_sha ]] dotnet/Common.Tests.props
+  github rtkelly-labs/foundations:[[ foundations_sha ]] dotnet/Common.targets
+  github rtkelly-labs/foundations:[[ foundations_sha ]] dotnet/BannedSymbols.txt
+  github rtkelly-labs/foundations:[[ foundations_sha ]] dotnet/base-packages.json
+  github rtkelly-labs/foundations:[[ foundations_sha ]] dotnet/scripts/coverage-floor.cs
+  github rtkelly-labs/foundations:[[ foundations_sha ]] dotnet/scripts/require-jobs-succeeded.cs
+  github rtkelly-labs/foundations:[[ foundations_sha ]] dotnet/scripts/check-conformance.cs

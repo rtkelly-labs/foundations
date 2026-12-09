@@ -6,14 +6,36 @@ through mechanisms it already uses, pinned to one commit, instead of keeping its
 | Path | What it is | How a repo uses it |
 | --- | --- | --- |
 | `dotnet/Common.props` | Shared MSBuild settings: nullable on, warnings as errors, every analyzer on, deterministic builds, isolation from outer checkouts, banned APIs | Imported first from `Directory.Build.props` |
+| `dotnet/Common.Pack.props` | Opt-in NuGet packing & SourceLink defaults | Imported after `Common.props` in packable repos |
+| `dotnet/Common.Tests.props` | Opt-in test project defaults (MTP, non-packable, test `NoWarn`) | Imported in `tests/Directory.Build.props` |
 | `dotnet/Common.targets` | Sets `PrivateAssets` on Paket's package references after restore | Imported from `Directory.Build.targets` |
-| `dotnet/BannedSymbols.txt` | APIs every repo bans | Added by `Common.props`. A repo adds more in its own root `BannedSymbols.txt` |
+| `dotnet/BannedSymbols.txt` | APIs every repo bans (legacy collections, `Console.Write*`, `Task.Run`, `DateTime.Now`/wall clock) | Added by `Common.props`. A repo adds more in its own root `BannedSymbols.txt` |
+| `dotnet/base-packages.json` | Canonical Paket `Main`-group headers, base package pin policies, coupled pairs, and version floors | Read by `check-conformance.cs` |
 | `dotnet/scripts/coverage-floor.cs` | Line and branch coverage ratchet over coverlet JSON reports | Run by the reusable workflow |
 | `dotnet/scripts/require-jobs-succeeded.cs` | Fails unless every needed job succeeded or was skipped | `dotnet run` from an aggregate `ci` job |
-| `.github/workflows/dotnet-ci.yml` | Reusable workflow: analyze, format, sharded tests with coverage, coverage ratchet | `uses:` from the repo's CI |
+| `dotnet/scripts/check-conformance.cs` | Verifies Copier answers, pinned SHA parity, Paket, `.slnx`, and TS UI invariants | `dotnet run` in CI or locally |
+| `ts/` | Shared TypeScript (`tsconfig.*.json`), ESLint (`base.mjs`, `react.mjs`), and `ls-lint.yml` baseline (`@rtkelly-labs/foundations-ts`) | Extended from `tsconfig.json` and `eslint.config.mjs` |
+| `copier.yml` + `templates/repo/` | Interactive Copier quiz templates (`.NET`, `TS UI`, `fullstack`) with ongoing `copier update` merges | `uvx copier copy` / `uvx copier update` |
+| `.github/workflows/dotnet-ci.yml` | Reusable .NET workflow: analyze, format, sharded tests with coverage, coverage ratchet | `uses:` from the repo's CI |
+| `.github/workflows/ts-ci.yml` | Reusable TypeScript UI workflow: pnpm install, lint, typecheck, test, build, optional token check | `uses:` from the repo's CI |
 | `docs/repo-docs.md` | The docs standard: what a repository's docs hold, what stays out, how links work | Read it; the check covers the rules a script can decide |
 | `dotnet/scripts/docs-check.cs` | Checks Markdown against the docs standard: links, plan headings, plan files, word budgets, forbidden text | `dotnet run`, or the docs workflow |
 | `.github/workflows/docs.yml` | Reusable workflow running the docs check; works in any repository | `uses:` from the repo's CI |
+
+See [VISION.md](VISION.md) for the high-level purpose and boundaries.
+
+## Scaffolding and evolving repositories with Copier
+
+```sh
+# New repository (interactive CLI quiz)
+uvx copier copy gh:rtkelly-labs/foundations ./my-repo
+
+# Retrofit an existing repository (manage root conformance files without starter projects)
+uvx copier copy -d scaffold_starter_projects=false gh:rtkelly-labs/foundations .
+
+# Pull upstream baseline/template improvements into an existing repository
+uvx copier update
+```
 
 ## Adopting it in a C# repo
 

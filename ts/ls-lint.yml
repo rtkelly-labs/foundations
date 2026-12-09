@@ -1,0 +1,46 @@
+# Shared TypeScript UI filesystem governance baseline.
+# Bans shell scripts (.sh, .bash, .zsh, .ps1, .psm1) and alien .py scripts across TS repos,
+# and restricts raw .css files to approved entrypoint stylesheets listed in ignore.
+ls:
+  .sh: exists:0
+  .*.sh: exists:0
+  .bash: exists:0
+  .*.bash: exists:0
+  .zsh: exists:0
+  .*.zsh: exists:0
+  .ps1: exists:0
+  .*.ps1: exists:0
+  .psm1: exists:0
+  .*.psm1: exists:0
+  .py: exists:0
+  .css: exists:0
+  "**":
+    .sh: exists:0
+    .*.sh: exists:0
+    .bash: exists:0
+    .*.bash: exists:0
+    .zsh: exists:0
+    .*.zsh: exists:0
+    .ps1: exists:0
+    .*.ps1: exists:0
+    .psm1: exists:0
+    .*.psm1: exists:0
+    .py: exists:0
+    .css: exists:0
+
+ignore:
+  - .git
+  - node_modules
+  - "**/node_modules"
+  - dist
+  - "**/dist"
+  - build
+  - .next
+  - out
+  - temp
+  - .temp
+  - "**/temp"
+  - .worktrees
+  # Approved root stylesheet entrypoint:
+  - src/index.css
+  - src/app/globals.css
