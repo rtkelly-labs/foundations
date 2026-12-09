@@ -1,0 +1,15 @@
+<Project>
+  <Import Project="$(MSBuildThisFileDirectory)paket-files/build/rtkelly-labs/foundations/dotnet/Common.props" />
+[% if is_packable %]  <Import Project="$(MSBuildThisFileDirectory)paket-files/build/rtkelly-labs/foundations/dotnet/Common.Pack.props" />
+[% endif %]
+  <!-- The coverage ratchet reads these literally from this file. -->
+  <PropertyGroup>
+    <CoverageFloor>[[ coverage_floor ]]</CoverageFloor>
+    <CoverageTarget>95</CoverageTarget>
+    <CoverageSlack>2</CoverageSlack>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <RepositoryUrl>https://github.com/[[ repo_owner ]]/[[ project_name ]].git</RepositoryUrl>
+  </PropertyGroup>
+</Project>

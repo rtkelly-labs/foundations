@@ -1,0 +1,4 @@
+<Project>
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
+  <Import Project="$(RepoRoot)paket-files/build/rtkelly-labs/foundations/dotnet/Common.Tests.props" />
+</Project>

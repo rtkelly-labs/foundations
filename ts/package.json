@@ -1,0 +1,38 @@
+{
+  "name": "@rtkelly-labs/foundations-ts",
+  "version": "0.1.0",
+  "description": "Shared TypeScript, ESLint, and filesystem governance baselines for TS UI repositories.",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    "./tsconfig.base.json": "./tsconfig.base.json",
+    "./tsconfig.react.json": "./tsconfig.react.json",
+    "./eslint": "./eslint/base.mjs",
+    "./eslint/react": "./eslint/react.mjs",
+    "./ls-lint.yml": "./ls-lint.yml"
+  },
+  "files": [
+    "tsconfig.base.json",
+    "tsconfig.react.json",
+    "eslint/",
+    "ls-lint.yml"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "peerDependencies": {
+    "eslint": ">=9",
+    "eslint-plugin-jsx-a11y": ">=6",
+    "eslint-plugin-react-hooks": ">=5",
+    "typescript": ">=5.8",
+    "typescript-eslint": ">=8"
+  },
+  "peerDependenciesMeta": {
+    "eslint-plugin-jsx-a11y": {
+      "optional": true
+    },
+    "eslint-plugin-react-hooks": {
+      "optional": true
+    }
+  }
+}

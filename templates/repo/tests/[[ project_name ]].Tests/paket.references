@@ -1,0 +1,4 @@
+Microsoft.CodeAnalysis.BannedApiAnalyzers
+xunit.v3.mtp-v2
+Microsoft.Testing.Extensions.TrxReport
+coverlet.MTP

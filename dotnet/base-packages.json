@@ -1,0 +1,65 @@
+{
+  "headers": {
+    "storage": "none",
+    "strategy": "min",
+    "lowest_matching": "true",
+    "framework": "net11.0"
+  },
+  "packages": [
+    {
+      "id": "Microsoft.CodeAnalysis.BannedApiAnalyzers",
+      "mode": "pinned",
+      "version": "5.6.0",
+      "scope": "all",
+      "reason": "New analyzer rules are build errors under TreatWarningsAsErrors."
+    },
+    {
+      "id": "xunit.v3.mtp-v2",
+      "mode": "pinned",
+      "version": "4.0.3",
+      "scope": "all",
+      "reason": "Must move together with Microsoft.Testing.Extensions.TrxReport."
+    },
+    {
+      "id": "Microsoft.Testing.Extensions.TrxReport",
+      "mode": "pinned",
+      "version": "2.5.2",
+      "scope": "all",
+      "reason": "Must match the Microsoft.Testing.Platform version brought in by xunit.v3.mtp-v2."
+    },
+    {
+      "id": "coverlet.MTP",
+      "mode": "floating",
+      "version": "10.1",
+      "scope": "all",
+      "reason": "Test-only coverage collector floats within major version."
+    },
+    {
+      "id": "DotMake.CommandLine",
+      "mode": "pinned",
+      "version": "3.7.0",
+      "scope": "cli",
+      "reason": "CLI stack is pinned deliberately."
+    },
+    {
+      "id": "Spectre.Console",
+      "mode": "pinned",
+      "version": "0.57.2",
+      "scope": "cli",
+      "reason": "0.x package; pin exact version."
+    },
+    {
+      "id": "System.CommandLine",
+      "mode": "pinned",
+      "version": "2.0.13",
+      "scope": "cli",
+      "reason": "CLI stack is pinned deliberately."
+    }
+  ],
+  "coupledPairs": [
+    [
+      "xunit.v3.mtp-v2",
+      "Microsoft.Testing.Extensions.TrxReport"
+    ]
+  ]
+}

@@ -1,0 +1,44 @@
+{
+  "name": "[[ project_name | lower ]]",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+[% if ts_archetype == 'vite-ui' %]    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview",
+[% elif ts_archetype == 'next-ui' %]    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+[% else %]    "build": "tsc",
+[% endif %]    "typecheck": "tsc --noEmit",
+    "lint": "eslint --max-warnings 0 .",
+    "lint:fs": "ls-lint",
+    "test": "vitest run"
+  },
+  "dependencies": {
+[% if ts_archetype != 'ts-lib' %][% if use_design_system %]    "@rtkelly-labs/design-system": "^0.20.0",
+    "lucide-react": "^1.27.0",
+[% endif %][% if ts_archetype == 'next-ui' %]    "next": "^16.3.6",
+[% endif %]    "react": "^19.2.8",
+    "react-dom": "^19.2.8"
+[% endif %]  },
+  "devDependencies": {
+    "@ls-lint/ls-lint": "^2.3.2",
+    "@rtkelly-labs/foundations-ts": "^0.1.0",
+    "@types/node": "^24.13.2",
+[% if ts_archetype != 'ts-lib' %]    "@types/react": "^19.2.18",
+    "@types/react-dom": "^19.2.4",
+[% endif %][% if ts_archetype == 'vite-ui' %]    "@vitejs/plugin-react": "^6.0.3",
+[% endif %]    "eslint": "^10.8.1",
+[% if ts_archetype != 'ts-lib' %]    "eslint-plugin-jsx-a11y": "^6.10.2",
+    "eslint-plugin-react-hooks": "^7.1.1",
+[% endif %]    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.67.0",
+[% if ts_archetype == 'vite-ui' %]    "vite": "^8.1.1",
+[% endif %]    "vitest": "^4.0.0"
+  }
+}

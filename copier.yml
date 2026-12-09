@@ -1,0 +1,180 @@
+_min_copier_version: "9.0.0"
+_subdirectory: templates/repo
+_answers_file: .copier-answers.yml
+_envops:
+  block_start_string: "[%"
+  block_end_string: "%]"
+  variable_start_string: "[["
+  variable_end_string: "]]"
+  comment_start_string: "[#"
+  comment_end_string: "#]"
+  keep_trailing_newline: true
+# Every file under templates/repo is rendered, so no file needs a .jinja suffix.
+_templates_suffix: ""
+# Which files a repository gets is decided here, not in template file names. Paths in templates/repo may use
+# [[ answers ]] but never [% blocks %]; CI enforces that.
+#
+# Read it as a manifest: each block names a feature and the files it brings. A file is left out when its feature is
+# off. A file in no block goes to every repository. Patterns are gitignore-style, match rendered destination paths,
+# and never end in "/" (Copier matches them as plain strings). Blank lines are ignored.
+_exclude:
+  - |
+    [#- Features, from the answers. #]
+    [%- set dotnet = stack in ['dotnet', 'fullstack'] %]
+    [%- set ts = stack in ['ts-ui', 'fullstack'] %]
+    [%- set starter = scaffold_starter_projects %]
+    [%- set vite = ts and ts_archetype == 'vite-ui' %]
+    [%- set ts_root = '' if not ts_dir or ts_dir == '.' else ts_dir ~ '/' %]
+
+    [# Starter projects: CI workflow. #]
+    [% if not starter %]
+    /.github
+    [% endif %]
+
+    [# .NET baseline: build settings, SDK and tool pins. #]
+    [% if not dotnet %]
+    /.config
+    /.globalconfig
+    /Directory.Build.props
+    /Directory.Build.targets
+    /global.json
+    [% endif %]
+
+    [# .NET starter projects: solution, Paket, src and tests. #]
+    [% if not (dotnet and starter) %]
+    /[[ project_name ]].slnx
+    /paket.dependencies
+    /src/[[ project_name ]]
+    /tests
+    [% endif %]
+
+    [# TypeScript baseline: lint and compiler settings. #]
+    [% if not ts %]
+    /[[ ts_root ]]eslint.config.mjs
+    /[[ ts_root ]]tsconfig.json
+    [% endif %]
+
+    [# TypeScript starter project: package and starter test. #]
+    [% if not (ts and starter) %]
+    /[[ ts_root ]]package.json
+    /[[ ts_root ]]src/starter.test.ts
+    [% endif %]
+
+    [# Vite starter project: Vite config. #]
+    [% if not (vite and starter) %]
+    /[[ ts_root ]]vite.config.ts
+    [% endif %]
+
+    [# Folders the blocks above can leave empty. #]
+    [% if ts_root and not ts %]
+    /[[ ts_dir ]]
+    [% endif %]
+    [% if ts_root and not (ts and starter) %]
+    /[[ ts_root ]]src
+    [% endif %]
+    [% if not (dotnet and starter) and not (ts and starter and not ts_root) %]
+    /src
+    [% endif %]
+
+project_name:
+  type: str
+  help: Repository / project name (e.g. MyLibrary, MyCli, MyApp).
+  validator: "[% if not project_name or ' ' in project_name %]Project name must be non-empty and contain no spaces.[% endif %]"
+
+repo_owner:
+  type: str
+  help: GitHub owner or organization for repository metadata.
+  default: rtkelly-labs
+
+stack:
+  type: str
+  help: Which engineering stack does this repository use?
+  choices:
+    .NET (C# + Paket + .slnx): dotnet
+    TypeScript UI (pnpm + React + ESLint): ts-ui
+    Full-stack (.NET + TypeScript UI): fullstack
+  default: dotnet
+
+dotnet_archetype:
+  type: str
+  help: Primary .NET project shape.
+  when: "[[ stack in ['dotnet', 'fullstack'] ]]"
+  choices:
+    Library (NuGet package): library
+    CLI tool (DotMake + Spectre.Console): cli
+    Roslyn source generator: source-generator
+  default: library
+
+solution_format:
+  type: str
+  help: Solution file format.
+  when: "[[ stack in ['dotnet', 'fullstack'] ]]"
+  choices:
+    XML solution (.slnx) — recommended: slnx
+  default: slnx
+
+dotnet_sdk_version:
+  type: str
+  help: Pinned .NET SDK version in global.json.
+  when: "[[ stack in ['dotnet', 'fullstack'] ]]"
+  default: "11.0.100"
+
+paket_version:
+  type: str
+  help: Pinned local Paket tool version in .config/dotnet-tools.json.
+  when: "[[ stack in ['dotnet', 'fullstack'] ]]"
+  default: "12.0.0"
+
+coverage_floor:
+  type: int
+  help: Initial combined line+branch coverage floor (%) for the ratchet.
+  when: "[[ stack in ['dotnet', 'fullstack'] ]]"
+  default: 80
+
+is_packable:
+  type: bool
+  help: Does this repository publish NuGet packages (imports Common.Pack.props)?
+  when: "[[ stack in ['dotnet', 'fullstack'] ]]"
+  default: "[[ dotnet_archetype in ['library', 'source-generator'] ]]"
+
+ts_archetype:
+  type: str
+  help: Primary TypeScript UI / package shape.
+  when: "[[ stack in ['ts-ui', 'fullstack'] ]]"
+  choices:
+    Vite React SPA: vite-ui
+    Next.js React App: next-ui
+    TypeScript library: ts-lib
+  default: vite-ui
+
+ts_dir:
+  type: str
+  help: Directory for the TypeScript project ('.' for repo root, or 'frontend' in a full-stack repo).
+  when: "[[ stack in ['ts-ui', 'fullstack'] ]]"
+  default: "[% if stack == 'ts-ui' %].[% else %]frontend[% endif %]"
+
+use_design_system:
+  type: bool
+  help: Include @rtkelly-labs/design-system and lucide-react?
+  when: "[[ stack in ['ts-ui', 'fullstack'] and ts_archetype != 'ts-lib' ]]"
+  default: true
+
+guardrails_mode:
+  type: str
+  help: Diffra Guardrails test-structure enforcement mode.
+  choices:
+    Report only (recommended for initial rollout): report
+    Gate new and changed tests: gate
+    Disabled: off
+  default: report
+
+foundations_sha:
+  type: str
+  help: Full 40-character commit SHA of rtkelly-labs/foundations to pin.
+  default: "2da88415fca43143c9a4e0a81bf7787cea38ee33"
+  validator: "[% if foundations_sha | length != 40 %]Provide a full 40-character commit SHA.[% endif %]"
+
+scaffold_starter_projects:
+  type: bool
+  help: Generate starter solution/src/tests projects? Choose No when retrofitting an existing repository.
+  default: true

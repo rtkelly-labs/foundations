@@ -1,0 +1,4 @@
+{
+  "extends": "@rtkelly-labs/foundations-ts/tsconfig.[% if ts_archetype == 'ts-lib' %]base[% else %]react[% endif %].json",
+  "include": ["src"]
+}

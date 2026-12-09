@@ -1,0 +1,7 @@
+<Project>
+  <PropertyGroup>
+    <!-- Build-time-only packages that must not flow to referencing projects. The banned-API analyzer is always private. -->
+    <PaketPrivatePackages></PaketPrivatePackages>
+  </PropertyGroup>
+  <Import Project="$(MSBuildThisFileDirectory)paket-files/build/rtkelly-labs/foundations/dotnet/Common.targets" />
+</Project>

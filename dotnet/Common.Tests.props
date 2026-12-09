@@ -1,0 +1,12 @@
+<Project>
+  <!-- Opt-in test project defaults. Import in tests/Directory.Build.props (after the repo root props) so every test
+       project inherits Microsoft.Testing.Platform and non-packable defaults without repeating them per csproj. -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <OutputType>Exe</OutputType>
+    <!-- XML doc comments and underscore-separated test names are noise in test assemblies. -->
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CA1707;CS1591</NoWarn>
+  </PropertyGroup>
+</Project>
