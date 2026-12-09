@@ -107,6 +107,18 @@ jobs:
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
           global-json-file: tests/consumer/global.json
+      # Template paths may name answers ([[ project_name ]]) but never hold logic: conditions belong in copier.yml
+      # _exclude, and every file is rendered, so a .jinja suffix would leak into the generated repository.
+      - name: Template paths hold no Jinja blocks, comments or .jinja suffix
+        run: |
+          set -euo pipefail
+          bad="$(find templates/repo \( -name '*\[%*' -o -name '*%\]*' -o -name '*\[#*' -o -name '*#\]*' -o -name '*.jinja' \) -print)"
+          if [[ -n "${bad}" ]]; then
+            while IFS= read -r path; do
+              echo "::error file=${path}::Move the condition into copier.yml _exclude; paths may only use [[ answers ]]."
+            done <<< "${bad}"
+            exit 1
+          fi
       - name: Install Copier
         run: python3 -m pip install --user copier==9.19.1
       - name: Render and verify dotnet, ts-ui and fullstack templates
