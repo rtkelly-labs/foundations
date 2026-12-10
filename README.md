@@ -44,7 +44,7 @@ workflow in step.
 
 ### 1. Fetch the files with Paket
 
-Add a `Build` group to `paket.dependencies`. Do not add `source` or `nuget` lines to it.
+Add a `Build` group to `paket.dependencies` ([auth key](docs/paket-auth.md)). Do not add `source` or `nuget` lines to it.
 
 ```
 group Build
@@ -55,10 +55,9 @@ group Build
   github rtkelly-labs/foundations:<sha> dotnet/scripts/require-jobs-succeeded.cs github
 ```
 
-Then do four things:
+Then do three things:
 
 - Run `dotnet paket install`. Only the new `GROUP Build` block should appear in `paket.lock`.
-- The trailing `github` on each line is a Paket auth key. Without a token configured, Paket fetches anonymously, which is fine locally. In CI, run `dotnet paket config add-token github "$TOKEN"` with the job's `github.token` before Paket; the reusable workflow does this. Otherwise `api.github.com`'s 60-an-hour anonymous limit, shared per runner IP, fails restores at random.
 - Add `paket-files/` to `.gitignore`.
 - Restore with `dotnet paket restore` before anything else evaluates a project. That includes `dotnet restore`, `dotnet build`, `dotnet run` and IDE loads, because `Directory.Build.props` imports the restored files.
 
