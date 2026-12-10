@@ -145,6 +145,88 @@ jobs:
           fi
           grep -q 'Reflection-based serialization has been disabled' <<< "${out}" || { echo "${out}"; exit 1; }
 
+  # cli-matrix.cs against tests/consumer: the JIT oracle really is a JIT build, parity holds for the native binary and
+  # fails for a stand-in, and bench writes both tables and a metrics document. The script runs from where Paket would
+  # restore it, so it compiles under the consumer's Common.props like it does in a real repository.
+  cli-matrix:
+    name: cli-matrix
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      DOTNET_NOLOGO: "true"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+      MATRIX: paket-files/build/rtkelly-labs/foundations/dotnet/scripts/cli-matrix.cs
+    defaults:
+      run:
+        working-directory: tests/consumer
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          global-json-file: tests/consumer/global.json
+      - name: Install the native toolchain and time(1)
+        run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev time
+      - name: Lay the script out as Paket restores it
+        run: |
+          set -euo pipefail
+          mkdir -p "$(dirname "${MATRIX}")"
+          cp ../../dotnet/scripts/cli-matrix.cs "${MATRIX}"
+      - name: Publish the JIT oracle and the native binary
+        run: |
+          set -euo pipefail
+          dotnet run "${MATRIX}" -- publish --project src/AotCli/AotCli.csproj --rid linux-x64 --out "${RUNNER_TEMP}/matrix" --flavours jit,aot
+          jq -e '(.jit.path | endswith("/jit/aotcli")) and (.aot.path | endswith("/aot/aotcli"))' "${RUNNER_TEMP}/matrix/variants.json"
+          test -f "${RUNNER_TEMP}/matrix/jit/aotcli.dll"
+      - name: The oracle guard rejects a JIT flavour forced native
+        run: |
+          set -euo pipefail
+          set +e
+          dotnet run "${MATRIX}" -- publish --project src/AotCli/AotCli.csproj --rid linux-x64 --out "${RUNNER_TEMP}/guard" --flavours jit \
+            --msbuild -p:PublishAot=true --msbuild -p:PublishTrimmed=true > "${RUNNER_TEMP}/guard.log" 2>&1
+          code=$?
+          set -e
+          cat "${RUNNER_TEMP}/guard.log"
+          if [ "${code}" -ne 1 ] || ! grep -q 'must be a framework-dependent build' "${RUNNER_TEMP}/guard.log"; then
+            echo "::error::The guard did not reject a native oracle (exit ${code})."
+            exit 1
+          fi
+      - name: Parity holds for the native binary
+        run: |
+          dotnet run "${MATRIX}" -- parity --cases matrix/cases.json --oracle "${RUNNER_TEMP}/matrix/jit/aotcli" \
+            --candidate "aot=${RUNNER_TEMP}/matrix/aot/aotcli"
+      # Exactly 1 with differences reported: a usage or compile error exits otherwise and must not pass for a catch.
+      - name: Parity fails for an echo stand-in
+        run: |
+          set -euo pipefail
+          set +e
+          dotnet run "${MATRIX}" -- parity --cases matrix/cases.json --oracle "${RUNNER_TEMP}/matrix/jit/aotcli" \
+            --candidate echo=/bin/echo > "${RUNNER_TEMP}/echo.log" 2>&1
+          code=$?
+          set -e
+          tail -n 20 "${RUNNER_TEMP}/echo.log"
+          if [ "${code}" -ne 1 ] || ! grep -Eq '^PARITY: [0-9]+ difference\(s\)\.$' "${RUNNER_TEMP}/echo.log"; then
+            echo "::error::Parity did not reject the echo stand-in (exit ${code})."
+            exit 1
+          fi
+      - name: Bench writes both tables and a metrics document
+        run: |
+          set -euo pipefail
+          out="${RUNNER_TEMP}/bench"
+          mkdir -p "${out}"
+          dotnet run "${MATRIX}" -- bench --cases matrix/cases.json --runs 3 --warmups 1 \
+            --tool "jit=${RUNNER_TEMP}/matrix/jit/aotcli" --tool "aot=${RUNNER_TEMP}/matrix/aot/aotcli" \
+            --json "${out}/bench.json" --markdown "${out}/bench.md" --metrics "${out}/metrics.json" --metrics-tool aot
+          cat "${out}/bench.md" >> "${GITHUB_STEP_SUMMARY}"
+          grep -q '^## Startup$' "${out}/bench.md"
+          grep -q '^## Throughput$' "${out}/bench.md"
+          jq -e '.results | length == 6' "${out}/bench.json"
+          jq -e '.scope == "cli/aot" and (.metrics | has("startup/version/medianMs") and has("throughput/small/medianMs")
+            and has("throughput/small/peakRssMiB") and has("size/shippedKiB"))' "${out}/metrics.json"
+
   # The docs check passes a repository that follows docs/repo-docs.md, catches each rule in one that does not, and
   # holds this repository to its own standard.
   docs:

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.IO.Compression;
 using System.Text.Json;
 using DotMake.CommandLine;
 
@@ -16,6 +17,10 @@ internal sealed class StatsCommand
     [CliOption(Description = "Summary file to write", Alias = "-o")]
     public FileInfo Output { get; set; } = null!;
 
+    /// <summary>Write the summary as <c>summary.json</c> inside a zip archive.</summary>
+    [CliOption(Description = "Write a zip archive holding summary.json")]
+    public bool Zip { get; set; }
+
     /// <summary>Reads the dataset and writes its summary.</summary>
     public async Task<int> RunAsync(CliContext context)
     {
@@ -32,7 +37,23 @@ internal sealed class StatsCommand
         var output = Output.Create();
         await using (output.ConfigureAwait(false))
         {
-            await JsonSerializer.SerializeAsync(output, summary, CliJsonContext.Default.Summary, context.CancellationToken).ConfigureAwait(false);
+            if (Zip)
+            {
+                // Entry timestamps are the wall clock, so two runs differ in bytes but not in entries.
+                var archive = new ZipArchive(output, ZipArchiveMode.Create);
+                await using (archive.ConfigureAwait(false))
+                {
+                    var entry = await archive.CreateEntry("summary.json").OpenAsync(context.CancellationToken).ConfigureAwait(false);
+                    await using (entry.ConfigureAwait(false))
+                    {
+                        await JsonSerializer.SerializeAsync(entry, summary, CliJsonContext.Default.Summary, context.CancellationToken).ConfigureAwait(false);
+                    }
+                }
+            }
+            else
+            {
+                await JsonSerializer.SerializeAsync(output, summary, CliJsonContext.Default.Summary, context.CancellationToken).ConfigureAwait(false);
+            }
         }
 
         await context.Output.WriteLineAsync(string.Create(CultureInfo.InvariantCulture,
