@@ -44,15 +44,15 @@ workflow in step.
 
 ### 1. Fetch the files with Paket
 
-Add a `Build` group to `paket.dependencies`. Do not add `source` or `nuget` lines to it.
+Add a `Build` group to `paket.dependencies` ([auth key](docs/paket-auth.md)). Do not add `source` or `nuget` lines to it.
 
 ```
 group Build
-  github rtkelly-labs/foundations:<sha> dotnet/Common.props
-  github rtkelly-labs/foundations:<sha> dotnet/Common.targets
-  github rtkelly-labs/foundations:<sha> dotnet/BannedSymbols.txt
-  github rtkelly-labs/foundations:<sha> dotnet/scripts/coverage-floor.cs
-  github rtkelly-labs/foundations:<sha> dotnet/scripts/require-jobs-succeeded.cs
+  github rtkelly-labs/foundations:<sha> dotnet/Common.props github
+  github rtkelly-labs/foundations:<sha> dotnet/Common.targets github
+  github rtkelly-labs/foundations:<sha> dotnet/BannedSymbols.txt github
+  github rtkelly-labs/foundations:<sha> dotnet/scripts/coverage-floor.cs github
+  github rtkelly-labs/foundations:<sha> dotnet/scripts/require-jobs-succeeded.cs github
 ```
 
 Then do three things:

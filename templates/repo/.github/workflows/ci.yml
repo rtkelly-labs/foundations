@@ -13,6 +13,11 @@ concurrency:
 
 permissions: {}
 
+env:
+  # Paket sends a token only for github lines that name an auth key (`github`), looked up in its credential store.
+  # Unauthenticated, api.github.com allows 60 requests an hour per runner IP.
+  PAKET_GITHUB_TOKEN: ${{ github.token }}
+
 jobs:
   changes:
     name: changes
@@ -80,7 +85,7 @@ jobs:
 [% if stack in ['dotnet', 'fullstack'] %]      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
           global-json-file: global.json
-      - run: dotnet tool restore && dotnet paket restore --group Build
+      - run: dotnet tool restore && dotnet paket config add-token github "${PAKET_GITHUB_TOKEN}" && dotnet paket restore --group Build
       - name: Check foundations conformance
         run: dotnet run paket-files/build/rtkelly-labs/foundations/dotnet/scripts/check-conformance.cs -- --require-answers
       - name: Verify all required jobs succeeded
