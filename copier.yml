@@ -110,7 +110,7 @@ foundations_sha:
   type: str
   help: Full 40-character commit SHA of rtkelly-labs/foundations to pin. Every .copier/*.yml records it; keep them equal.
   when: "[[ template != 'dotnet-library' ]]"
-  default: "b7d0698ca3c747b7616361ea1cbf1e759a866e59"
+  default: "7e47675b0182ccf61da09ba5ac69b3878715a3e1"
   validator: "[% if foundations_sha | length != 40 %]Provide a full 40-character commit SHA.[% endif %]"
 ---
 !include templates/*/questions.yml
