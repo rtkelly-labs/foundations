@@ -1,6 +1,7 @@
 using System.Text.Json;
 using DotMake.CommandLine;
 using Spectre.Console;
+using DotMakeCli = DotMake.CommandLine.Cli;
 
 namespace [[ cli_name ]];
 
@@ -18,7 +19,8 @@ internal static class CliApp
             && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("NO_COLOR"));
         try
         {
-            return Cli.Run<RootCommand>(args, new CliSettings { Output = output, Error = error });
+            // Aliased: in a namespace such as MyApp.Cli, a bare Cli names the namespace.
+            return DotMakeCli.Run<RootCommand>(args, new CliSettings { Output = output, Error = error });
         }
         catch (Exception ex) when (ex is JsonException or InvalidDataException)
         {
