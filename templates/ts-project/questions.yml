@@ -1,0 +1,59 @@
+# ts-project: one TypeScript package in ts_dir ('.' for the repository root): a Vite SPA, a Next static app or a
+# library, chosen by ts_archetype in the root copier.yml. Keys here are unique across the catalogue; a default may
+# read root questions, data passed with --data-file, and questions earlier in this file, never another template's.
+
+# Read it as a manifest: each block names a feature and the files it brings. A file is left out when its feature is
+# off. A file in no block goes to every TypeScript project.
+_exclude:
+  - |
+    [% if template == 'ts-project' %]
+    [%- set starter = ts_scaffold %]
+    [%- set vite = ts_archetype == 'vite-ui' %]
+    [%- set next = ts_archetype == 'next-ui' %]
+    [%- set ts_lib = ts_archetype == 'ts-lib' %]
+    [%- set ts_root = '' if not ts_dir or ts_dir == '.' else ts_dir ~ '/' %]
+
+    [# Starter project: package and starter test. #]
+    [% if not starter %]
+    /[[ ts_root ]]package.json
+    /[[ ts_root ]]src
+    [% endif %]
+
+    [# Vite starter app: config, page shell and entry point. #]
+    [% if not (vite and starter) %]
+    /[[ ts_root ]]vite.config.ts
+    /[[ ts_root ]]index.html
+    /[[ ts_root ]]src/main.tsx
+    /[[ ts_root ]]src/App.tsx
+    /[[ ts_root ]]src/index.css
+    /[[ ts_root ]]src/vite-env.d.ts
+    [% endif %]
+
+    [# Next static starter app: static-export config, PostCSS and the app router shell. #]
+    [% if not (next and starter) %]
+    /[[ ts_root ]]next.config.mjs
+    /[[ ts_root ]]postcss.config.mjs
+    /[[ ts_root ]]src/app
+    [% endif %]
+
+    [# TypeScript library starter: build config and entry point. #]
+    [% if not (ts_lib and starter) %]
+    /[[ ts_root ]]tsconfig.build.json
+    /[[ ts_root ]]src/index.ts
+    [% endif %]
+    [% endif %]
+
+use_design_system:
+  type: bool
+  help: Include @rtkelly-labs/design-system and lucide-react?
+  when: "[[ template == 'ts-project' and ts_archetype != 'ts-lib' ]]"
+  default: true
+
+ts_scaffold:
+  type: bool
+  help: >-
+    Generate the starter package, app or library? Choose No when retrofitting: only the lint and compiler settings
+    are written.
+  when: "[[ template == 'ts-project' ]]"
+  # scaffold_starter_projects is the single template's answer, passed in by the migration's --data-file.
+  default: "[[ scaffold_starter_projects | default(true) ]]"

@@ -1,0 +1,37 @@
+# repo: the files at a repository's root that no project owns. Shared questions (project_name, stack, ts_dir, ...)
+# live in the root copier.yml. Keys here are unique across the catalogue; a default may read root questions, data
+# passed with --data-file, and questions earlier in this file, never another template's questions.
+
+_exclude:
+  - |
+    [% if template == 'repo' %]
+    [# CI workflow: left out when the repository keeps its own. #]
+    [% if not ci_workflow %]
+    /.github
+    [% endif %]
+    [% endif %]
+
+ci_workflow:
+  type: bool
+  help: Generate the CI workflow? Choose No when retrofitting a repository that keeps its own.
+  when: "[[ template == 'repo' ]]"
+  # scaffold_starter_projects is the single template's answer, passed in by the migration's --data-file.
+  default: "[[ scaffold_starter_projects | default(true) ]]"
+
+ci_test_projects:
+  type: str
+  help: >-
+    Space-separated test projects the CI .NET job runs. Each dotnet-library adds its tests project here; update this
+    answer (or edit ci.yml) when you add one.
+  when: "[[ template == 'repo' and stack in ['dotnet', 'fullstack'] and ci_workflow ]]"
+  default: tests/[[ project_name ]].Tests/[[ project_name ]].Tests.csproj
+
+guardrails_mode:
+  type: str
+  help: Test-structure guardrail enforcement mode.
+  when: "[[ template == 'repo' ]]"
+  choices:
+    Report only (recommended for initial rollout): report
+    Gate new and changed tests: gate
+    Disabled: off
+  default: report

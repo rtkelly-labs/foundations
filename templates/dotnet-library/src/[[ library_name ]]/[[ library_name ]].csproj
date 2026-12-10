@@ -2,13 +2,14 @@
   <PropertyGroup>
 [% if dotnet_archetype == 'cli' %]    <OutputType>Exe</OutputType>
     <PackAsTool>true</PackAsTool>
-    <ToolCommandName>[[ project_name | lower ]]</ToolCommandName>
+    <ToolCommandName>[[ library_name | lower ]]</ToolCommandName>
 [% elif dotnet_archetype == 'source-generator' %]    <TargetFramework>netstandard2.0</TargetFramework>
     <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
     <IsRoslynComponent>true</IsRoslynComponent>
-[% endif %][% if is_packable %]    <IsPackable>true</IsPackable>
+[% endif %][% if aot_compatible and dotnet_archetype != 'source-generator' %]    <IsAotCompatible>true</IsAotCompatible>
+[% endif %][% if library_packable %]    <IsPackable>true</IsPackable>
 [% endif %]  </PropertyGroup>
 [% if dotnet_archetype == 'cli' %]  <ItemGroup>
-    <InternalsVisibleTo Include="[[ project_name ]].Tests" />
+    <InternalsVisibleTo Include="[[ library_name ]].Tests" />
   </ItemGroup>
 [% endif %]</Project>

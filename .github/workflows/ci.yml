@@ -90,53 +90,135 @@ jobs:
             grep -q "${rule}" <<< "${out}" || { echo "::error::${rule} did not fire."; exit 1; }
           done
 
-  # Render every Copier stack template into a scratch directory and verify it passes conformance.
+  # Static checks over the template catalogue, a full-stack composition through conformance, and the migration from
+  # the single template that README documents.
   templates:
     name: templates
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     permissions:
       contents: read
     env:
       DOTNET_NOLOGO: "true"
       DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+      SHA: b7d0698ca3c747b7616361ea1cbf1e759a866e59
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+          # The migration check renders the last single-template commit from history.
+          fetch-depth: 0
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
           global-json-file: tests/consumer/global.json
-      # Template paths may name answers ([[ project_name ]]) but never hold logic: conditions belong in copier.yml
-      # _exclude, and every file is rendered, so a .jinja suffix would leak into the generated repository.
+      # Template paths may name answers ([[ project_name ]]) but never hold logic: conditions belong in each
+      # questions.yml _exclude, and every file is rendered, so a .jinja suffix would leak into the generated repository.
       - name: Template paths hold no Jinja blocks, comments or .jinja suffix
         run: |
           set -euo pipefail
-          bad="$(find templates/repo \( -name '*\[%*' -o -name '*%\]*' -o -name '*\[#*' -o -name '*#\]*' -o -name '*.jinja' \) -print)"
+          bad="$(find templates \( -name '*\[%*' -o -name '*%\]*' -o -name '*\[#*' -o -name '*#\]*' -o -name '*.jinja' \) -print)"
           if [[ -n "${bad}" ]]; then
             while IFS= read -r path; do
-              echo "::error file=${path}::Move the condition into copier.yml _exclude; paths may only use [[ answers ]]."
+              echo "::error file=${path}::Move the condition into the template's questions.yml _exclude; paths may only use [[ answers ]]."
             done <<< "${bad}"
+            exit 1
+          fi
+          for dir in templates/*/; do
+            [[ -f "${dir}questions.yml" ]] || { echo "::error file=${dir}::Every template needs a questions.yml."; exit 1; }
+          done
+      # copier.yml includes templates/*/questions.yml in filesystem order, so a key defined twice would resolve
+      # differently on different machines. Only list settings are merged across files; every other key is unique.
+      - name: Question and setting keys are unique across the catalogue
+        run: |
+          set -euo pipefail
+          dupes="$(grep -hoE '^[A-Za-z_][A-Za-z0-9_-]*:' copier.yml templates/*/questions.yml \
+            | grep -vxE '_(exclude|jinja_extensions|secret_questions|skip_if_exists):' | sort | uniq -d)"
+          if [[ -n "${dupes}" ]]; then
+            echo "::error::Keys defined more than once: ${dupes//$'\n'/ }"
+            exit 1
+          fi
+          settings="$(grep -hoE '^_[A-Za-z0-9_]+:' templates/*/questions.yml \
+            | grep -vxE '_(exclude|jinja_extensions|secret_questions|skip_if_exists):' || true)"
+          if [[ -n "${settings}" ]]; then
+            echo "::error::Move these settings to copier.yml; only list settings merge across files: ${settings//$'\n'/ }"
             exit 1
           fi
       - name: Install Copier
         run: python3 -m pip install --user copier==9.19.1
-      - name: Render and verify dotnet, ts-ui and fullstack templates
+      - name: Compose a full-stack repository and verify conformance
         run: |
           set -euo pipefail
-          sha="b7d0698ca3c747b7616361ea1cbf1e759a866e59"
-          for stack in dotnet ts-ui fullstack; do
-            out="${RUNNER_TEMP}/template-${stack}"
-            ~/.local/bin/copier copy --defaults --vcs-ref HEAD \
-              -d project_name=SampleApp \
-              -d stack="${stack}" \
-              -d foundations_sha="${sha}" \
-              . "${out}"
-            dotnet run dotnet/scripts/check-conformance.cs -- --repo "${out}" --require-answers --expected-sha "${sha}" --base-packages dotnet/base-packages.json
+          out="${RUNNER_TEMP}/fullstack"
+          copy() { ~/.local/bin/copier copy --quiet --defaults --vcs-ref HEAD "$@" . "${out}"; }
+          copy -d template=repo -d project_name=SampleApp -d stack=fullstack -d foundations_sha="${SHA}"
+          copy --data-file "${out}/.copier/repo.yml" -d template=dotnet-solution
+          copy --data-file "${out}/.copier/dotnet-solution.yml" -d template=dotnet-library
+          copy --data-file "${out}/.copier/repo.yml" -d template=ts-project
+          test -f "${out}/.copier/ts-project-frontend.yml" -a -f "${out}/frontend/package.json"
+          (
+            cd "${out}"
+            dotnet tool restore
+            dotnet paket install
+            dotnet sln add -s src src/SampleApp/SampleApp.csproj
+            dotnet sln add -s tests tests/SampleApp.Tests/SampleApp.Tests.csproj
+          )
+          dotnet run dotnet/scripts/check-conformance.cs -- --repo "${out}" --require-answers --expected-sha "${SHA}" \
+            --base-packages dotnet/base-packages.json
+      # A repository generated by the single template (the last commit before the catalogue) must refuse a plain
+      # update without touching a file, migrate with README's commands to answers files and nothing else, and then
+      # update per answers file.
+      - name: Migrate a single-template repository as README documents
+        env:
+          LEGACY: 0c295916a53fc61f1583ab4eefabe2032cdc2bbe
+        run: |
+          set -euo pipefail
+          src="${GITHUB_WORKSPACE}"
+          out="${RUNNER_TEMP}/legacy"
+          commit() { git -c user.name=ci -c user.email=ci@example.invalid commit -qm "$1"; }
+          ~/.local/bin/copier copy --quiet --defaults --vcs-ref "${LEGACY}" \
+            -d project_name=SampleApp -d stack=fullstack -d foundations_sha="${SHA}" "${src}" "${out}"
+          cd "${out}"
+          git init -q && git add -A && commit legacy
+          if ~/.local/bin/copier update --quiet --defaults --vcs-ref HEAD; then
+            echo "::error::A plain update of a single-template repository was not refused."
+            exit 1
+          fi
+          if [[ -n "$(git status --porcelain)" ]]; then
+            git status --porcelain
+            echo "::error::The refused update changed files."
+            exit 1
+          fi
+          migrate() { ~/.local/bin/copier copy --quiet --defaults --skip '*' --vcs-ref HEAD --data-file .copier-answers.yml "$@" "${src}" .; }
+          migrate -d template=repo
+          migrate -d template=dotnet-solution
+          migrate -d template=dotnet-library -d aot_compatible=false
+          migrate -d template=ts-project
+          git rm -q .copier-answers.yml
+          git add -A
+          changed="$(git diff --cached --name-status --no-renames | tr '\t' ' ' | sort)"
+          expected="$(printf '%s\n' 'A .copier/dotnet-library-SampleApp.yml' 'A .copier/dotnet-solution.yml' \
+            'A .copier/repo.yml' 'A .copier/ts-project-frontend.yml' 'D .copier-answers.yml' | sort)"
+          if [[ "${changed}" != "${expected}" ]]; then
+            echo "${changed}"
+            echo "::error::The migration changed more than the answers files."
+            exit 1
+          fi
+          commit migrate
+          for answers in .copier/*.yml; do
+            ~/.local/bin/copier update --quiet --defaults --vcs-ref HEAD -a "${answers}"
           done
+          if [[ -n "$(git status --porcelain)" ]]; then
+            git status --porcelain
+            echo "::error::Updating a freshly migrated repository changed files."
+            exit 1
+          fi
+          cd "${src}"
+          dotnet run dotnet/scripts/check-conformance.cs -- --repo "${out}" --require-answers --expected-sha "${SHA}" \
+            --base-packages dotnet/base-packages.json
 
-  # Conformance only reads a rendered repository. This builds one: restore, lint, typecheck, test and build every
-  # starter, so a template that renders but cannot install or compile fails here, not in a new repository.
+  # Conformance only reads a rendered repository. This composes one from the catalogue the way README does, makes
+  # the edits each template's after-copy message asks for, then restores, lints, typechecks, tests and builds it, so a
+  # template that renders but cannot install or compile fails here, not in a new repository.
   template-builds:
     name: template-builds (${{ matrix.name }})
     runs-on: ubuntu-latest
@@ -147,8 +229,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: dotnet, stack: dotnet, archetype: vite-ui, design_system: "true", dotnet_archetype: library }
-          - { name: dotnet-cli, stack: dotnet, archetype: vite-ui, design_system: "true", dotnet_archetype: cli }
+          - { name: dotnet, stack: dotnet, libraries: SampleApp, dotnet_archetype: library }
+          - { name: dotnet-cli, stack: dotnet, libraries: SampleApp, dotnet_archetype: cli }
+          # repo + dotnet-solution + two dotnet-library instances in one repository.
+          - { name: monorepo, stack: dotnet, libraries: SampleApp SampleApp.Core, dotnet_archetype: library }
           - { name: vite-ui, stack: ts-ui, archetype: vite-ui, design_system: "true" }
           - { name: vite-ui-plain, stack: ts-ui, archetype: vite-ui, design_system: "false" }
           - { name: next-ui, stack: ts-ui, archetype: next-ui, design_system: "true" }
@@ -156,16 +240,17 @@ jobs:
     env:
       DOTNET_NOLOGO: "true"
       DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+      SHA: b7d0698ca3c747b7616361ea1cbf1e759a866e59
       STACK: ${{ matrix.stack }}
-      ARCHETYPE: ${{ matrix.archetype }}
-      DESIGN_SYSTEM: ${{ matrix.design_system }}
+      ARCHETYPE: ${{ matrix.archetype || 'vite-ui' }}
+      DESIGN_SYSTEM: ${{ matrix.design_system || 'true' }}
       DOTNET_ARCHETYPE: ${{ matrix.dotnet_archetype || 'library' }}
+      LIBRARIES: ${{ matrix.libraries || 'SampleApp' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
-        if: matrix.stack == 'dotnet'
         with:
           global-json-file: tests/consumer/global.json
       - uses: pnpm/action-setup@a3252b78c470c02df07e9d59298aecedc3ccdd6d # v3.0.0
@@ -178,24 +263,54 @@ jobs:
           node-version: "24"
       - name: Install Copier
         run: python3 -m pip install --user copier==9.19.1
-      - name: Render the starter
+      - name: Compose the repository from the catalogue
         run: |
           set -euo pipefail
-          ~/.local/bin/copier copy --defaults --vcs-ref HEAD \
-            -d project_name=SampleApp \
-            -d stack="${STACK}" \
-            -d ts_archetype="${ARCHETYPE}" \
-            -d dotnet_archetype="${DOTNET_ARCHETYPE}" \
-            -d use_design_system="${DESIGN_SYSTEM}" \
-            . "${RUNNER_TEMP}/starter"
-      - name: Restore, build, test and format-check the .NET starter
+          out="${RUNNER_TEMP}/starter"
+          copy() { ~/.local/bin/copier copy --quiet --defaults --vcs-ref HEAD "$@" . "${out}"; }
+          if [ "${STACK}" = dotnet ]; then
+            read -ra libraries <<< "${LIBRARIES}"
+            tests=""
+            for library in "${libraries[@]}"; do
+              tests="${tests:+${tests} }tests/${library}.Tests/${library}.Tests.csproj"
+            done
+            cli=false
+            [ "${DOTNET_ARCHETYPE}" = cli ] && cli=true
+            copy -d template=repo -d project_name=SampleApp -d stack=dotnet -d foundations_sha="${SHA}" \
+              -d ci_test_projects="${tests}"
+            copy --data-file "${out}/.copier/repo.yml" -d template=dotnet-solution \
+              -d solution_cli_packages="${cli}" -d is_packable="$([ "${cli}" = true ] && echo false || echo true)"
+            for library in "${libraries[@]}"; do
+              copy --data-file "${out}/.copier/dotnet-solution.yml" -d template=dotnet-library \
+                -d library_name="${library}" -d dotnet_archetype="${DOTNET_ARCHETYPE}"
+            done
+          else
+            copy -d template=repo -d project_name=SampleApp -d stack=ts-ui -d ts_archetype="${ARCHETYPE}" \
+              -d foundations_sha="${SHA}"
+            copy --data-file "${out}/.copier/repo.yml" -d template=ts-project -d use_design_system="${DESIGN_SYSTEM}"
+          fi
+          ls "${out}/.copier"
+      - name: Restore, build, test and format-check the .NET projects
         if: matrix.stack == 'dotnet'
         working-directory: ${{ runner.temp }}/starter
         run: |
           set -euo pipefail
+          read -ra libraries <<< "${LIBRARIES}"
           dotnet tool restore
           dotnet paket install
+          # What each dotnet-library's after-copy message asks for.
+          for library in "${libraries[@]}"; do
+            dotnet sln SampleApp.slnx add -s src "src/${library}/${library}.csproj"
+            dotnet sln SampleApp.slnx add -s tests "tests/${library}.Tests/${library}.Tests.csproj"
+          done
           dotnet build SampleApp.slnx -c Release
+          # An empty solution builds too, so check that every project and its tests compiled.
+          for library in "${libraries[@]}"; do
+            for dll in "src/${library}/bin/Release/net11.0/${library}.dll" \
+              "tests/${library}.Tests/bin/Release/net11.0/${library}.Tests.dll"; do
+              [ -f "${dll}" ] || { echo "::error::${dll} was not built."; exit 1; }
+            done
+          done
           dotnet test --solution SampleApp.slnx -c Release --no-build
           dotnet format SampleApp.slnx --verify-no-changes
           if [ "${DOTNET_ARCHETYPE}" = cli ]; then
@@ -212,6 +327,11 @@ jobs:
           pnpm run typecheck
           pnpm run test
           pnpm run build
+      - name: Verify conformance
+        run: |
+          set -euo pipefail
+          dotnet run dotnet/scripts/check-conformance.cs -- --repo "${RUNNER_TEMP}/starter" --require-answers \
+            --expected-sha "${SHA}" --base-packages dotnet/base-packages.json
 
   # Squash merges take the pull request title as the commit subject, so it follows Conventional Commits.
   pr-title:

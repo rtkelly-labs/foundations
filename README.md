@@ -15,7 +15,7 @@ through mechanisms it already uses, pinned to one commit, instead of keeping its
 | `dotnet/scripts/require-jobs-succeeded.cs` | Fails unless every needed job succeeded or was skipped | `dotnet run` from an aggregate `ci` job |
 | `dotnet/scripts/check-conformance.cs` | Verifies Copier answers, pinned SHA parity, Paket, `.slnx`, and TS UI invariants | `dotnet run` in CI or locally |
 | `ts/` | Shared TypeScript (`tsconfig.*.json`), ESLint (`base.mjs`, `react.mjs`), and `ls-lint.yml` baseline (`@rtkelly-labs/foundations-ts`) | Installed from this repo at a pinned commit (`github:rtkelly-labs/foundations#<sha>&path:/ts`; not on npm yet), then extended from `tsconfig.json` and `eslint.config.mjs` |
-| `copier.yml` + `templates/repo/` | Interactive Copier quiz templates (`.NET`, `TS UI`, `fullstack`) with ongoing `copier update` merges | `uvx copier copy` / `uvx copier update` |
+| `copier.yml` + `templates/*/` | Copier templates that compose in one repository | See [docs/templates.md](docs/templates.md) |
 | `.github/workflows/dotnet-ci.yml` | Reusable .NET workflow: analyze, format, sharded tests with coverage, coverage ratchet | `uses:` from the repo's CI |
 | `.github/workflows/ts-ci.yml` | Reusable TypeScript UI workflow: pnpm install, lint, typecheck, test, build, optional token check | `uses:` from the repo's CI |
 | `docs/repo-docs.md` | The docs standard: what a repository's docs hold, what stays out, how links work | Read it; the check covers the rules a script can decide |
@@ -26,16 +26,16 @@ See [VISION.md](VISION.md) for the high-level purpose and boundaries.
 
 ## Scaffolding and evolving repositories with Copier
 
+Each run applies one template, adding to the repository:
+
 ```sh
-# New repository (interactive CLI quiz)
-uvx copier copy gh:rtkelly-labs/foundations ./my-repo
-
-# Retrofit an existing repository (manage root conformance files without starter projects)
-uvx copier copy -d scaffold_starter_projects=false gh:rtkelly-labs/foundations .
-
-# Pull upstream baseline/template improvements into an existing repository
-uvx copier update
+uvx copier copy -d template=repo gh:rtkelly-labs/foundations ./my-repo && cd my-repo
+uvx copier copy --data-file .copier/repo.yml -d template=dotnet-solution gh:rtkelly-labs/foundations .
+uvx copier update -a .copier/repo.yml   # one answers file per run
 ```
+
+[docs/templates.md](docs/templates.md) lists the templates and migrates older repositories, where a plain
+`uvx copier update` refuses to run.
 
 ## Adopting it in a C# repo
 
@@ -179,7 +179,7 @@ Bump the SHA everywhere it appears, all in one pull request:
 - the `paket.dependencies` lines
 - `paket.lock`, by running `dotnet paket update --group Build`
 - the `@rtkelly-labs/foundations-ts` entry in each `package.json`, then `pnpm install`
-- `foundations_sha` in `.copier-answers.yml`
+- `foundations_sha` in each `.copier/*.yml`
 
 `check-conformance.cs` fails when any two of these disagree. Dependency bots do not update Paket `github` pins.
 

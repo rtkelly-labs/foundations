@@ -1,6 +1,18 @@
-_min_copier_version: "9.0.0"
-_subdirectory: templates/repo
-_answers_file: .copier-answers.yml
+# A catalogue of small templates that compose in one repository. Each run applies one of them, chosen by `template`,
+# from templates/<template>/. Its answers go to their own file under .copier/, so several templates, and several
+# instances of one template, live side by side and each updates on its own:
+#
+#   uvx copier update -a .copier/<template>[-<name>].yml
+#
+# CI verifies this file with the Copier version below.
+_min_copier_version: "9.19.1"
+_subdirectory: "templates/[[ template ]]"
+_answers_file: >-
+  .copier/[[ template ]][% if template == 'dotnet-library' %]-[[ library_name ]][% elif template == 'ts-project'
+  and ts_dir not in ['', '.'] %]-[[ ts_dir | replace('/', '-') ]][% endif %].yml
+# A later template takes the shared answers (name, owner, pin, TypeScript folder) from an earlier one's answers file:
+# `--data-file .copier/repo.yml -d template=<template>`. Not _external_data: Copier 9.19 refuses those paths while
+# it renders an update in a temporary folder, and it renders the defaults of skipped questions there too.
 _envops:
   block_start_string: "[%"
   block_end_string: "%]"
@@ -9,197 +21,96 @@ _envops:
   comment_start_string: "[#"
   comment_end_string: "#]"
   keep_trailing_newline: true
-# Every file under templates/repo is rendered, so no file needs a .jinja suffix.
+# Every file under templates/<template> is rendered, so no file needs a .jinja suffix.
 _templates_suffix: ""
-# Which files a repository gets is decided here, not in template file names. Paths in templates/repo may use
-# [[ answers ]] but never [% blocks %]; CI enforces that.
-#
-# Read it as a manifest: each block names a feature and the files it brings. A file is left out when its feature is
-# off. A file in no block goes to every repository. Patterns are gitignore-style, match rendered destination paths,
-# and never end in "/" (Copier matches them as plain strings). Blank lines are ignored.
+# Which files a run writes is decided by _exclude, never by template file names: paths may use [[ answers ]] but
+# never [% blocks %]; CI enforces that. Each templates/<template>/questions.yml carries its own _exclude block,
+# guarded by `template == '<template>'`; Copier concatenates _exclude lists from included files. Patterns are
+# gitignore-style, match rendered paths relative to the template folder, and never end in "/".
 _exclude:
-  - |
-    [#- Features, from the answers. #]
-    [%- set dotnet = stack in ['dotnet', 'fullstack'] %]
-    [%- set ts = stack in ['ts-ui', 'fullstack'] %]
-    [%- set starter = scaffold_starter_projects %]
-    [%- set vite = ts and ts_archetype == 'vite-ui' %]
-    [%- set next = ts and ts_archetype == 'next-ui' %]
-    [%- set ts_lib = ts and ts_archetype == 'ts-lib' %]
-    [%- set ts_root = '' if not ts_dir or ts_dir == '.' else ts_dir ~ '/' %]
+  - /questions.yml
+# Copier merges only list settings such as _exclude across included files; any other setting must live here, once.
+# A template cannot edit files another template owns, so a new project prints the edits it needs, and
+# check-conformance.cs fails until they are made.
+_message_after_copy: |
+  [% if template == 'dotnet-library' %]
+  Add the project to the solution, and its tests to CI (check-conformance.cs fails until both are done):
 
-    [# Starter projects: CI workflow. #]
-    [% if not starter %]
-    /.github
-    [% endif %]
+    dotnet tool restore && dotnet paket install
+    dotnet sln add -s src src/[[ library_name ]]/[[ library_name ]].csproj
+    dotnet sln add -s tests tests/[[ library_name ]].Tests/[[ library_name ]].Tests.csproj
 
-    [# .NET baseline: build settings, SDK and tool pins. #]
-    [% if not dotnet %]
-    /.config
-    /.globalconfig
-    /Directory.Build.props
-    /Directory.Build.targets
-    /global.json
-    [% endif %]
+  Then add tests/[[ library_name ]].Tests/[[ library_name ]].Tests.csproj to the shards in .github/workflows/ci.yml,
+  or to the repo template's ci_test_projects answer and run: uvx copier update -a .copier/repo.yml
+  [% if dotnet_archetype == 'cli' %]
+  A cli project needs the CLI packages: answer solution_cli_packages=true in .copier/dotnet-solution.yml.
+  [% endif %][% endif %]
+  Update what this run added with: uvx copier update -a [[ _copier_conf.answers_file ]]
 
-    [# .NET starter projects: solution, Paket, src and tests. #]
-    [% if not (dotnet and starter) %]
-    /[[ project_name ]].slnx
-    /paket.dependencies
-    /src/[[ project_name ]]
-    /tests
-    [% endif %]
-
-    [# .NET CLI entry point: only for the cli archetype. #]
-    [% if not (dotnet and starter and dotnet_archetype == 'cli') %]
-    /src/[[ project_name ]]/Program.cs
-    [% endif %]
-
-    [# TypeScript baseline: lint and compiler settings. #]
-    [% if not ts %]
-    /[[ ts_root ]]eslint.config.mjs
-    /[[ ts_root ]]tsconfig.json
-    [% endif %]
-
-    [# TypeScript starter project: package and starter test. #]
-    [% if not (ts and starter) %]
-    /[[ ts_root ]]package.json
-    /[[ ts_root ]]src/starter.test.ts
-    [% endif %]
-
-    [# Vite starter app: config, page shell and entry point. #]
-    [% if not (vite and starter) %]
-    /[[ ts_root ]]vite.config.ts
-    /[[ ts_root ]]index.html
-    /[[ ts_root ]]src/main.tsx
-    /[[ ts_root ]]src/App.tsx
-    /[[ ts_root ]]src/index.css
-    /[[ ts_root ]]src/vite-env.d.ts
-    [% endif %]
-
-    [# Next static starter app: static-export config, PostCSS and the app router shell. #]
-    [% if not (next and starter) %]
-    /[[ ts_root ]]next.config.mjs
-    /[[ ts_root ]]postcss.config.mjs
-    /[[ ts_root ]]src/app
-    [% endif %]
-
-    [# TypeScript library starter: build config and entry point. #]
-    [% if not (ts_lib and starter) %]
-    /[[ ts_root ]]tsconfig.build.json
-    /[[ ts_root ]]src/index.ts
-    [% endif %]
-
-    [# Folders the blocks above can leave empty. #]
-    [% if ts_root and not ts %]
-    /[[ ts_dir ]]
-    [% endif %]
-    [% if ts_root and not (ts and starter) %]
-    /[[ ts_root ]]src
-    [% endif %]
-    [% if not (dotnet and starter) and not (ts and starter and not ts_root) %]
-    /src
-    [% endif %]
+# Questions every template shares live here, before the include, so they are asked first and named once. Keys must be
+# unique across this file and every questions.yml (CI checks it): Copier reads the included files in filesystem order,
+# so a duplicate key would resolve differently on different machines.
+template:
+  type: str
+  help: Which template to apply? Start a repository with repo, then add the others into it.
+  choices:
+    Repository root (CI workflow, editor and lint config): repo
+    .NET solution (.slnx, Paket, SDK pin, shared build settings): dotnet-solution
+    .NET project (library, CLI or source generator, with its tests): dotnet-library
+    TypeScript project (Vite SPA, Next static app or library): ts-project
+  default: repo
+  # A repository generated before the catalogue keeps everything in .copier-answers.yml. Updating it as one template
+  # would delete the files that now belong to the others, so stop and point at the migration instead. Only the single
+  # template asked scaffold_starter_projects; the migration passes it as data, an update finds it in the last answers.
+  validator: >-
+    [% if scaffold_starter_projects is defined and 'scaffold_starter_projects' not in _copier_conf.data %]This
+    repository was generated by the single foundations template. Updating it in place would delete files that now
+    belong to other templates. Follow "Migrating from the single template" in docs/templates.md of
+    rtkelly-labs/foundations.[% endif %]
 
 project_name:
   type: str
-  help: Repository / project name (e.g. MyLibrary, MyCli, MyApp).
+  help: Repository name (e.g. MyLibrary, MyCli, MyApp).
+  when: "[[ template != 'dotnet-library' ]]"
   validator: "[% if not project_name or ' ' in project_name %]Project name must be non-empty and contain no spaces.[% endif %]"
 
 repo_owner:
   type: str
   help: GitHub owner or organization for repository metadata.
+  when: "[[ template in ['repo', 'dotnet-solution'] ]]"
   default: rtkelly-labs
 
 stack:
   type: str
-  help: Which engineering stack does this repository use?
+  help: Which engineering stacks does this repository use? Sets the CI jobs and the editor and lint rules.
+  when: "[[ template == 'repo' ]]"
   choices:
     .NET (C# + Paket + .slnx): dotnet
     TypeScript UI (pnpm + React + ESLint): ts-ui
     Full-stack (.NET + TypeScript UI): fullstack
   default: dotnet
 
-dotnet_archetype:
+ts_dir:
   type: str
-  help: Primary .NET project shape.
-  when: "[[ stack in ['dotnet', 'fullstack'] ]]"
-  choices:
-    Library (NuGet package): library
-    CLI tool (DotMake + Spectre.Console): cli
-    Roslyn source generator: source-generator
-  default: library
-
-solution_format:
-  type: str
-  help: Solution file format.
-  when: "[[ stack in ['dotnet', 'fullstack'] ]]"
-  choices:
-    XML solution (.slnx) — recommended: slnx
-  default: slnx
-
-dotnet_sdk_version:
-  type: str
-  help: Pinned .NET SDK version in global.json.
-  when: "[[ stack in ['dotnet', 'fullstack'] ]]"
-  default: "11.0.100"
-
-paket_version:
-  type: str
-  help: Pinned local Paket tool version in .config/dotnet-tools.json.
-  when: "[[ stack in ['dotnet', 'fullstack'] ]]"
-  default: "12.0.0"
-
-coverage_floor:
-  type: int
-  help: Initial combined line+branch coverage floor (%) for the ratchet.
-  when: "[[ stack in ['dotnet', 'fullstack'] ]]"
-  default: 80
-
-is_packable:
-  type: bool
-  help: Does this repository publish NuGet packages (imports Common.Pack.props)?
-  when: "[[ stack in ['dotnet', 'fullstack'] ]]"
-  default: "[[ dotnet_archetype in ['library', 'source-generator'] ]]"
+  help: Directory for the TypeScript project ('.' for repo root, or 'frontend' in a full-stack repo).
+  when: "[[ template == 'ts-project' or (template == 'repo' and stack in ['ts-ui', 'fullstack']) ]]"
+  default: "[% if stack == 'ts-ui' %].[% else %]frontend[% endif %]"
 
 ts_archetype:
   type: str
   help: Primary TypeScript UI / package shape.
-  when: "[[ stack in ['ts-ui', 'fullstack'] ]]"
+  when: "[[ template == 'ts-project' or (template == 'repo' and stack in ['ts-ui', 'fullstack']) ]]"
   choices:
     Vite React SPA: vite-ui
     Next.js React App: next-ui
     TypeScript library: ts-lib
   default: vite-ui
 
-ts_dir:
-  type: str
-  help: Directory for the TypeScript project ('.' for repo root, or 'frontend' in a full-stack repo).
-  when: "[[ stack in ['ts-ui', 'fullstack'] ]]"
-  default: "[% if stack == 'ts-ui' %].[% else %]frontend[% endif %]"
-
-use_design_system:
-  type: bool
-  help: Include @rtkelly-labs/design-system and lucide-react?
-  when: "[[ stack in ['ts-ui', 'fullstack'] and ts_archetype != 'ts-lib' ]]"
-  default: true
-
-guardrails_mode:
-  type: str
-  help: Test-structure guardrail enforcement mode.
-  choices:
-    Report only (recommended for initial rollout): report
-    Gate new and changed tests: gate
-    Disabled: off
-  default: report
-
 foundations_sha:
   type: str
-  help: Full 40-character commit SHA of rtkelly-labs/foundations to pin.
+  help: Full 40-character commit SHA of rtkelly-labs/foundations to pin. Every .copier/*.yml records it; keep them equal.
+  when: "[[ template != 'dotnet-library' ]]"
   default: "b7d0698ca3c747b7616361ea1cbf1e759a866e59"
   validator: "[% if foundations_sha | length != 40 %]Provide a full 40-character commit SHA.[% endif %]"
-
-scaffold_starter_projects:
-  type: bool
-  help: Generate starter solution/src/tests projects? Choose No when retrofitting an existing repository.
-  default: true
+---
+!include templates/*/questions.yml

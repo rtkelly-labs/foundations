@@ -1,0 +1,69 @@
+# dotnet-solution: one per repository. The .slnx, Paket, the SDK and tool pins, and the shared build settings every
+# .NET project imports. Projects come from dotnet-library; each one's after-copy message says how to add it to the
+# .slnx, and check-conformance.cs fails until it is there. Keys here are unique across the catalogue; a default may
+# read root questions, data passed with --data-file, and questions earlier in this file, never another template's.
+
+_exclude:
+  - |
+    [% if template == 'dotnet-solution' %]
+    [# Solution scaffold: left out when the repository keeps its own solution and Paket files. #]
+    [% if not solution_scaffold %]
+    /[[ solution_name ]].slnx
+    /paket.dependencies
+    /tests
+    [% endif %]
+    [% endif %]
+
+solution_name:
+  type: str
+  help: Solution name; the .slnx file is <name>.slnx. The CI workflow from repo expects the repository name.
+  when: "[[ template == 'dotnet-solution' ]]"
+  default: "[[ project_name ]]"
+  validator: "[% if not solution_name or ' ' in solution_name %]Solution name must be non-empty and contain no spaces.[% endif %]"
+
+solution_scaffold:
+  type: bool
+  help: Generate the .slnx, paket.dependencies and tests/Directory.Build.props? Choose No when retrofitting.
+  when: "[[ template == 'dotnet-solution' ]]"
+  # scaffold_starter_projects is the single template's answer, passed in by the migration's --data-file.
+  default: "[[ scaffold_starter_projects | default(true) ]]"
+
+# dotnet_archetype below is the single template's answer, passed in by the migration's --data-file. Otherwise it is
+# unset or dotnet-library's skipped default (library), depending on include order; both take the library branch.
+solution_cli_packages:
+  type: bool
+  help: List the CLI packages (DotMake.CommandLine, Spectre.Console) in paket.dependencies? Needed by a cli project.
+  when: "[[ template == 'dotnet-solution' and solution_scaffold ]]"
+  default: "[[ dotnet_archetype | default('library') == 'cli' ]]"
+
+solution_format:
+  type: str
+  help: Solution file format.
+  when: "[[ template == 'dotnet-solution' ]]"
+  choices:
+    XML solution (.slnx) — recommended: slnx
+  default: slnx
+
+dotnet_sdk_version:
+  type: str
+  help: Pinned .NET SDK version in global.json.
+  when: "[[ template == 'dotnet-solution' ]]"
+  default: "11.0.100"
+
+paket_version:
+  type: str
+  help: Pinned local Paket tool version in .config/dotnet-tools.json.
+  when: "[[ template == 'dotnet-solution' ]]"
+  default: "12.0.0"
+
+coverage_floor:
+  type: int
+  help: Initial combined line+branch coverage floor (%) for the ratchet.
+  when: "[[ template == 'dotnet-solution' ]]"
+  default: 80
+
+is_packable:
+  type: bool
+  help: Does this repository publish NuGet packages (imports Common.Pack.props)?
+  when: "[[ template == 'dotnet-solution' ]]"
+  default: "[[ dotnet_archetype | default('library') != 'cli' ]]"

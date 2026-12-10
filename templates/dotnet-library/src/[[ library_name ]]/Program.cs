@@ -2,7 +2,7 @@ using System.Globalization;
 using DotMake.CommandLine;
 using Spectre.Console;
 
-namespace [[ project_name ]];
+namespace [[ library_name ]];
 
 /// <summary>
 /// The root command. Replace with your commands; each is a declarative DotMake class.

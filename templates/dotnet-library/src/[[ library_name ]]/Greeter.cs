@@ -1,4 +1,4 @@
-namespace [[ project_name ]];
+namespace [[ library_name ]];
 
 /// <summary>
 /// Starter entry point. Replace with your domain types.
