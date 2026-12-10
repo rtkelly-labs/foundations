@@ -1,0 +1,22 @@
+{
+  "clearEnv": ["CI", "NO_COLOR", "FORCE_COLOR", "TERM", "COLUMNS"],
+  "cases": [
+    { "id": "startup/version", "args": ["--version"], "bench": "startup" },
+    { "id": "help/root", "args": ["--help"] },
+    { "id": "info/json", "args": ["info", "--json"], "bench": "startup" },
+    { "id": "info/table", "args": ["info"] },
+    { "id": "greet/panel", "args": ["greet", "World", "--times", "2", "--style", "panel", "--shout"] },
+    { "id": "error/times-out-of-range", "args": ["greet", "World", "--times", "9"] },
+    { "id": "error/bad-name", "args": ["greet", "1bad"] },
+    { "id": "error/unknown-command", "args": ["no-such-command"] },
+    { "id": "error/missing-input", "args": ["stats", "{out}/absent.json", "-o", "{out}/summary.json"] },
+    { "id": "error/malformed-input", "args": ["stats", "{fixtures}/malformed.json", "-o", "{out}/summary.json"] },
+    { "id": "stats/relative-paths", "cwd": "{fixtures}", "env": { "NO_COLOR": "1" },
+      "args": ["stats", "small.json", "-o", "{out}/summary.json"], "outputs": ["{out}/summary.json"] },
+    { "id": "stats/zip", "args": ["stats", "{fixtures}/small.json", "-o", "{out}/summary.zip", "--zip"], "outputs": ["{out}/summary.zip"] },
+    { "id": "stats/overwrite", "setup": ["throughput/small"],
+      "args": ["stats", "{fixtures}/small.json", "-o", "{out}/summary.json"], "outputs": ["{out}"] },
+    { "id": "throughput/small", "args": ["stats", "{fixtures}/small.json", "-o", "{out}/summary.json"],
+      "outputs": ["{out}/summary.json"], "bench": "throughput" }
+  ]
+}

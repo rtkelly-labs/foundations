@@ -13,6 +13,7 @@ through mechanisms it already uses, pinned to one commit, instead of keeping its
 | `dotnet/BannedSymbols.txt` | APIs every repo bans (legacy collections, `Console.Write*`, `Task.Run`, `DateTime.Now`/wall clock) | Added by `Common.props`. A repo adds more in its own root `BannedSymbols.txt` |
 | `dotnet/base-packages.json` | Canonical Paket `Main`-group headers, base package pin policies, coupled pairs, and version floors | Read by `check-conformance.cs` |
 | `dotnet/scripts/coverage-floor.cs` | Line and branch coverage ratchet over coverlet JSON reports | Run by the reusable workflow |
+| `dotnet/scripts/cli-matrix.cs` | Publishes a CLI per flavour (JIT oracle, AOT, ReadyToRun), proves each matches the JIT build on a case manifest, and benchmarks startup and throughput | `dotnet run` locally or in CI |
 | `dotnet/scripts/require-jobs-succeeded.cs` | Fails unless every needed job succeeded or was skipped | `dotnet run` from an aggregate `ci` job |
 | `dotnet/scripts/check-conformance.cs` | Verifies Copier answers, pinned SHA parity, Paket, `.slnx`, and TS UI invariants | `dotnet run` in CI or locally |
 | `ts/` | Shared TypeScript (`tsconfig.*.json`), ESLint (`base.mjs`, `react.mjs`), and `ls-lint.yml` baseline (`@rtkelly-labs/foundations-ts`) | Installed from this repo at a pinned commit (`github:rtkelly-labs/foundations#<sha>&path:/ts`; not on npm yet), then extended from `tsconfig.json` and `eslint.config.mjs` |
