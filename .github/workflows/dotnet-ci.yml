@@ -54,8 +54,9 @@ on:
 permissions: {}
 
 env:
-  # Paket resolves github dependencies through the GitHub API; unauthenticated calls share a 60/hour limit per runner IP.
-  PAKET_GITHUB_API_TOKEN: ${{ github.token }}
+  # Paket sends a token only for github lines that name an auth key (`github`), looked up in its credential store.
+  # Unauthenticated, api.github.com allows 60 requests an hour per runner IP.
+  PAKET_GITHUB_TOKEN: ${{ github.token }}
   DOTNET_NOLOGO: "true"
   DOTNET_CLI_TELEMETRY_OPTOUT: "true"
 
@@ -88,6 +89,7 @@ jobs:
         run: |
           set -euo pipefail
           dotnet tool restore
+          dotnet paket config add-token github "${PAKET_GITHUB_TOKEN}"
           dotnet paket restore
           dotnet restore "${SOLUTION}"
       - name: Build with analyzers
@@ -123,6 +125,7 @@ jobs:
         run: |
           set -euo pipefail
           dotnet tool restore
+          dotnet paket config add-token github "${PAKET_GITHUB_TOKEN}"
           dotnet paket restore
           dotnet restore "${SOLUTION}"
       - name: Format changed files
@@ -186,6 +189,7 @@ jobs:
         run: |
           set -euo pipefail
           dotnet tool restore
+          dotnet paket config add-token github "${PAKET_GITHUB_TOKEN}"
           dotnet paket restore
           dotnet restore "${SOLUTION}"
       # Analyzers run once in `analyze`; the shards skip them.
@@ -260,6 +264,7 @@ jobs:
         run: |
           set -euo pipefail
           dotnet tool restore
+          dotnet paket config add-token github "${PAKET_GITHUB_TOKEN}"
           dotnet paket restore --group Build
       - name: Download coverage reports
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
