@@ -329,7 +329,7 @@ jobs:
     env:
       DOTNET_NOLOGO: "true"
       DOTNET_CLI_TELEMETRY_OPTOUT: "true"
-      SHA: c225faf22f6b4628650247f191a3d0263fb8cf59
+      SHA: d509566fc49f5a5783ad29041bdba8824c63b897
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -472,7 +472,7 @@ jobs:
     env:
       DOTNET_NOLOGO: "true"
       DOTNET_CLI_TELEMETRY_OPTOUT: "true"
-      SHA: c225faf22f6b4628650247f191a3d0263fb8cf59
+      SHA: d509566fc49f5a5783ad29041bdba8824c63b897
       STACK: ${{ matrix.stack }}
       ARCHETYPE: ${{ matrix.archetype || 'vite-ui' }}
       DESIGN_SYSTEM: ${{ matrix.design_system || 'true' }}
