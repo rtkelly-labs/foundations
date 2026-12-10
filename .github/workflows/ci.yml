@@ -238,7 +238,12 @@ jobs:
       working-directory: tests/consumer
       foundations-path: ../..
       project: src/AotCli/AotCli.csproj
-      rids: '[{"rid": "linux-x64", "runner": "ubuntu-latest"}]'
+      # Every default RID, so the workflow is proven on each runner the README's caller snippet uses.
+      rids: >-
+        [{"rid": "linux-x64", "runner": "ubuntu-latest"},
+         {"rid": "linux-arm64", "runner": "ubuntu-24.04-arm"},
+         {"rid": "osx-arm64", "runner": "macos-latest"},
+         {"rid": "win-x64", "runner": "windows-latest"}]
       specs-project: tests/AotCli.Tests/AotCli.Tests.csproj
       cases: matrix/cases.json
       bench: true
