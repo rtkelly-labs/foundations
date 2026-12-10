@@ -17,7 +17,7 @@
 //              all off), because a publish with no RID can otherwise infer the host RID and compile natively. The
 //              script fails unless the output holds <name>.dll and <name>.runtimeconfig.json.
 //   aot        -r <rid>, native AOT
-//   r2r        -r <rid>, self-contained single-file ReadyToRun
+//   r2r        -r <rid>, self-contained ReadyToRun in a folder (single-file composite ReadyToRun regressed on .NET 11)
 //   aot-speed, aot-size   aot with OptimizationPreference Speed or Size, for a one-off investigation
 // Each flavour sets its properties explicitly. --msbuild arguments come last, so they win; the jit guard still holds.
 //
@@ -87,8 +87,8 @@ internal static class Matrix
         ["jit"] = ["-p:CliDistribution=none", "-p:PublishAot=false", "-p:SelfContained=false", "-p:PublishSingleFile=false",
             "-p:PublishReadyToRun=false", "-p:PublishTrimmed=false"],
         ["aot"] = AotProperties,
-        ["r2r"] = ["-p:CliDistribution=r2r", "-p:PublishAot=false", "-p:SelfContained=true", "-p:PublishSingleFile=true",
-            "-p:PublishReadyToRun=true", "-p:IncludeNativeLibrariesForSelfExtract=true", "-p:PublishTrimmed=false"],
+        ["r2r"] = ["-p:CliDistribution=r2r", "-p:PublishAot=false", "-p:SelfContained=true", "-p:PublishSingleFile=false",
+            "-p:PublishReadyToRun=true", "-p:PublishTrimmed=false"],
         ["aot-speed"] = [.. AotProperties, "-p:OptimizationPreference=Speed"],
         ["aot-size"] = [.. AotProperties, "-p:OptimizationPreference=Size"],
     };
@@ -160,9 +160,9 @@ internal static class Matrix
                 Console.WriteLine($"::error::No {ExecutableName(name)} in {dir}; pass --name if the assembly name differs.");
                 return 1;
             }
-            else if (File.Exists(dll))
+            else if (flavour != "r2r" && File.Exists(dll))
             {
-                Console.WriteLine($"::error::{dir} holds {name}.dll, so the {flavour} flavour is not a native or single-file build.");
+                Console.WriteLine($"::error::{dir} holds {name}.dll, so the {flavour} flavour is not a native build.");
                 return 1;
             }
 
