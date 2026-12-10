@@ -59,6 +59,12 @@ in the `.slnx` (`dotnet sln add -s src ...`, after `dotnet paket install`), and 
 | `cli_bench` | `true` | Benchmark JIT against native weekly and on manual runs (needs `cli_parity`) |
 | `cli_dotnet_tool` | `false` | Also pack a framework-dependent `dotnet tool` |
 
+It needs a `foundations_sha` of c225faf22f6b4628650247f191a3d0263fb8cf59 or later, the first commit with
+`Common.Cli.props`, `cli-matrix.cs` and `dotnet-cli-native.yml`; bump an older pin first. The CLI's assembly is named
+after `cli_command`, and coverlet matches names case-sensitively, so the CI workflow from `repo` also includes
+`[<project_name in lower case>*]*`. A command that does not start with the repository name needs its own
+`--coverlet-include` in `test-args`.
+
 The after-copy message lists three edits, and `check-conformance.cs` fails until all three are made: the CLI
 packages in the Paket `Main` group (`solution_cli_packages=true` in `dotnet-solution`), the projects in the `.slnx`,
 and the tests in a CI shard. With a `dotnet-cli` answers file present, conformance also checks:

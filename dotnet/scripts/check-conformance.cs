@@ -632,10 +632,12 @@ static void CheckClis(string repoDir, List<(string Source, Dictionary<string, st
     var paketDepsPath = Path.Combine(repoDir, "paket.dependencies");
     if (File.Exists(paketDepsPath))
     {
-        var depsText = File.ReadAllText(paketDepsPath);
+        // Only the Build group: from its `group Build` line to the next group.
+        var buildGroup = Regex.Match(File.ReadAllText(paketDepsPath), @"^\s*group\s+Build\s*$(?<body>.*?)(?=^\s*group\s|\z)",
+            RegexOptions.Multiline | RegexOptions.Singleline | RegexOptions.IgnoreCase).Groups["body"].Value;
         foreach (var file in new[] { "dotnet/Common.Cli.props", "dotnet/scripts/cli-matrix.cs" })
         {
-            if (!Regex.IsMatch(depsText, $@"^\s*github\s+rtkelly-labs/foundations:\S+\s+{Regex.Escape(file)}\b", RegexOptions.Multiline))
+            if (!Regex.IsMatch(buildGroup, $@"^\s*github\s+rtkelly-labs/foundations:\S+\s+{Regex.Escape(file)}(\s|$)", RegexOptions.Multiline))
             {
                 findings.Add($"paket.dependencies does not list {file} in group Build. Run: uvx copier update -a .copier/dotnet-solution.yml");
             }
@@ -643,6 +645,7 @@ static void CheckClis(string repoDir, List<(string Source, Dictionary<string, st
     }
 
     var workflowsDir = Path.Combine(repoDir, ".github", "workflows");
+    // The template writes the CLI's own workflow, so its absence is a finding even without a workflows folder.
     List<string> nativeWorkflows = Directory.Exists(workflowsDir)
         ? [.. Directory.EnumerateFiles(workflowsDir, "*.yml")
             .Select(File.ReadAllText)
@@ -697,7 +700,7 @@ static void CheckClis(string repoDir, List<(string Source, Dictionary<string, st
             findings.Add($"{tests} must set <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>, so an in-memory test fails like the binary.");
         }
 
-        if (Directory.Exists(workflowsDir) && !nativeWorkflows.Any(text => text.Contains(project, StringComparison.OrdinalIgnoreCase)))
+        if (!nativeWorkflows.Any(text => text.Contains(project, StringComparison.OrdinalIgnoreCase)))
         {
             findings.Add($"{source}: no workflow calls dotnet-cli-native.yml for {project}. Restore the template's .github/workflows/cli-<command>.yml.");
         }
@@ -787,22 +790,27 @@ static bool IsExemptFromAot(XDocument project, string relative)
         return true;
     }
 
+    // Exempt only when every target is netstandard: a project that also targets net11.0 can and must set it.
     var frameworks = project.Descendants()
         .Where(static e => e.Name.LocalName is "TargetFramework" or "TargetFrameworks")
-        .Select(static e => e.Value)
+        .SelectMany(static e => e.Value.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         .ToList();
-    return frameworks.Count > 0 && frameworks.All(static f => f.Contains("netstandard", StringComparison.OrdinalIgnoreCase));
+    return frameworks.Count > 0 && frameworks.All(static f => f.StartsWith("netstandard", StringComparison.OrdinalIgnoreCase));
 }
 
-// Set in the project, or in a Directory.Build.props between it and the repository root.
+// Set in the project, or, when the project does not set it at all, in a Directory.Build.props between it and the
+// repository root. The last value in a file wins, as in MSBuild.
 static bool IsAotCompatible(XDocument project, string projectPath, string repoDir)
 {
-    static bool Sets(XDocument doc) => doc.Descendants().Any(static e => e.Name.LocalName == "IsAotCompatible"
-        && string.Equals(e.Value.Trim(), "true", StringComparison.OrdinalIgnoreCase));
+    static bool? Value(XDocument doc) => doc.Descendants().LastOrDefault(static e => e.Name.LocalName == "IsAotCompatible") is { } e
+        ? string.Equals(e.Value.Trim(), "true", StringComparison.OrdinalIgnoreCase)
+        : null;
 
-    if (Sets(project))
+    static bool Sets(XDocument doc) => Value(doc) == true;
+
+    if (Value(project) is { } own)
     {
-        return true;
+        return own;
     }
 
     var root = Path.GetFullPath(repoDir).TrimEnd(Path.DirectorySeparatorChar);

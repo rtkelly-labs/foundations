@@ -20,8 +20,8 @@ _exclude:
 cli_name:
   type: str
   help: >-
-    Project name, also its namespace (e.g. MyApp or MyApp.Cli). Start it with the repository name so the CI
-    coverage filter from repo includes it.
+    Project name, also its namespace (e.g. MyApp or MyApp.Cli). Start it with the repository name: the CI coverage
+    filter from repo matches the assembly, which is named after the command.
   when: "[[ template == 'dotnet-cli' ]]"
   default: "[[ solution_name | default(project_name) ]]"
   validator: "[% if not cli_name or ' ' in cli_name or '/' in cli_name %]Project name must be non-empty and contain no spaces or slashes.[% endif %]"
@@ -95,6 +95,9 @@ cli_bench:
 
 cli_dotnet_tool:
   type: bool
-  help: Also pack a framework-dependent dotnet tool (PackAsTool)? The native binaries are the product.
+  help: >-
+    Also pack a framework-dependent dotnet tool (PackAsTool)? The native binaries are the product. Needs the aot
+    distribution: the SDK cannot pack a self-contained (r2r) project as a tool.
   when: "[[ template == 'dotnet-cli' ]]"
   default: false
+  validator: "[% if cli_dotnet_tool and cli_distribution == 'r2r' %]A dotnet tool needs cli_distribution=aot: the SDK cannot pack a self-contained project as a tool (NETSDK1053).[% endif %]"

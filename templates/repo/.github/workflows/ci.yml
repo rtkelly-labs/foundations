@@ -59,7 +59,7 @@ jobs:
     with:
       solution: [[ project_name ]].slnx
       shards: '[{"shard": "core", "projects": "[[ ci_test_projects ]]"}]'
-      test-args: --coverlet-include [[ '[' + project_name + '*]*' ]]
+      test-args: --coverlet-include [[ '[' + project_name + '*]*' ]][% if project_name != project_name | lower %] --coverlet-include [[ '[' + (project_name | lower) + '*]*' ]][% endif %]
 [% endif %][% if stack in ['ts-ui', 'fullstack'] %]
   ts:
     needs: changes

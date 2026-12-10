@@ -563,6 +563,8 @@ jobs:
           copy --data-file "${out}/.copier/dotnet-solution.yml" -d template=dotnet-cli -d cli_name=SampleApp.Cli
           ls "${out}/.copier"
           test -f "${out}/.github/workflows/cli-sampleapp-cli.yml" -a -f "${out}/matrix/cases.json"
+          # coverlet matches module names case-sensitively; the CLI's assembly is sampleapp-cli.
+          grep -qF -- '--coverlet-include [SampleApp*]* --coverlet-include [sampleapp*]*' "${out}/.github/workflows/ci.yml"
       - name: Conformance fails until the after-copy edits are made
         if: matrix.cli_template
         run: |
