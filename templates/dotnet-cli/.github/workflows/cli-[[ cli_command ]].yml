@@ -1,0 +1,99 @@
+[%- set runners = {
+  'linux-x64': 'ubuntu-latest',
+  'linux-arm64': 'ubuntu-24.04-arm',
+  'osx-arm64': 'macos-latest',
+  'osx-x64': 'macos-15-intel',
+  'win-x64': 'windows-latest',
+  'win-arm64': 'windows-11-arm',
+} %]
+[%- set entries = [] %]
+[%- for rid in cli_rids %][% set _ = entries.append('{"rid": "' ~ rid ~ '", "runner": "' ~ runners[rid] ~ '"}') %][% endfor %]
+[%- set pr_rid = 'linux-x64' if 'linux-x64' in cli_rids else cli_rids[0] %]
+[%- set bench = cli_parity and cli_bench -%]
+name: cli-[[ cli_command ]]
+
+# Native binaries of [[ cli_command ]] through the shared workflow: publish per runtime identifier, smoke test, the
+# specs against each binary, parity with the JIT build[% if bench %], and a weekly bench[% endif %]. The in-memory tests run in ci.yml.
+[% if cli_all_rids_on_pr %]# Every runtime identifier builds on every run.
+[% else %]# A pull request builds [[ pr_rid ]] only; the full set runs on main, on manual runs[% if bench %], on the schedule[% endif %] and
+# on pull requests labelled native.
+[% endif %]
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, labeled]
+  push:
+    branches: [main]
+  merge_group:
+  workflow_dispatch:
+[% if bench %]  schedule:
+    - cron: "0 4 * * 1"
+[% endif %]
+concurrency:
+  group: cli-[[ cli_command ]]-${{ github.head_ref || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions: {}
+
+env:
+  # Paket sends a token only for github lines that name an auth key (`github`), looked up in its credential store.
+  PAKET_GITHUB_TOKEN: ${{ github.token }}
+
+jobs:
+  rids:
+    name: rids
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      matrix: ${{ steps.pick.outputs.matrix }}
+    steps:
+      - id: pick
+        env:
+          EVENT: ${{ github.event_name }}
+          NATIVE: ${{ contains(github.event.pull_request.labels.*.name, 'native') }}
+          PR: '[% if cli_all_rids_on_pr %][ [[ entries | join(", ") ]] ][% else %][{"rid": "[[ pr_rid ]]", "runner": "[[ runners[pr_rid] ]]"}][% endif %]'
+          ALL: '[ [[ entries | join(", ") ]] ]'
+        run: |
+          set -euo pipefail
+          if [ "${EVENT}" = pull_request ] || [ "${EVENT}" = merge_group ]; then
+            if [ "${NATIVE}" = true ]; then m="${ALL}"; else m="${PR}"; fi
+          else
+            m="${ALL}"
+          fi
+          echo "matrix=${m}" >> "${GITHUB_OUTPUT}"
+
+  native:
+    needs: rids
+    permissions:
+      contents: read
+    uses: rtkelly-labs/foundations/.github/workflows/dotnet-cli-native.yml@[[ foundations_sha ]]
+    with:
+      project: src/[[ cli_name ]]/[[ cli_name ]].csproj
+      rids: ${{ needs.rids.outputs.matrix }}
+      distribution: [[ cli_distribution ]]
+[% if cli_specs %]      specs-project: tests/[[ cli_name ]].Tests/[[ cli_name ]].Tests.csproj
+[% endif %][% if cli_parity %]      cases: matrix/cases.json
+[% endif %][% if bench %]      bench: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+[% endif %]
+  # The check to require: it fails unless every job above succeeded or was skipped.
+  cli-[[ cli_command ]]:
+    name: cli-[[ cli_command ]]
+    if: always()
+    needs: [rids, native]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          global-json-file: global.json
+      - run: dotnet tool restore && dotnet paket config add-token github "${PAKET_GITHUB_TOKEN}" && dotnet paket restore --group Build
+      - name: Verify all required jobs succeeded
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: dotnet run paket-files/build/rtkelly-labs/foundations/dotnet/scripts/require-jobs-succeeded.cs

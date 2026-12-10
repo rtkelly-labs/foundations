@@ -157,6 +157,8 @@ The jobs report as `<caller job> / analyze`, `<caller job> / format`, `<caller j
 
 ## Shipping a CLI as native binaries
 
+The `dotnet-cli` template generates all of this for a new CLI; see [docs/templates.md](docs/templates.md).
+
 Add `dotnet/Common.Cli.props` and `dotnet/scripts/cli-matrix.cs` to the Paket `Build` group. In the CLI's csproj, set
 `<CliDistribution>aot</CliDistribution>` (or `r2r`), then import
 `$(RepoRoot)paket-files/build/rtkelly-labs/foundations/dotnet/Common.Cli.props` below that property group.

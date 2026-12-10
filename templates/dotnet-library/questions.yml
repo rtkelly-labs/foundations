@@ -27,7 +27,7 @@ dotnet_archetype:
   when: "[[ template == 'dotnet-library' ]]"
   choices:
     Library (NuGet package): library
-    CLI tool (DotMake + Spectre.Console): cli
+    CLI tool (DotMake + Spectre.Console; for native binaries use the dotnet-cli template): cli
     Roslyn source generator: source-generator
   default: library
 

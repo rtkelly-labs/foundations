@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>[[ cli_command ]]</AssemblyName>
+    <RootNamespace>[[ cli_name ]]</RootNamespace>
+    <!-- aot: native AOT, one executable per runtime identifier. r2r: self-contained ReadyToRun in a folder. -->
+    <CliDistribution>[[ cli_distribution ]]</CliDistribution>
+    <!-- Explicit, so conformance checks the CLI like every project it references. -->
+    <IsAotCompatible>true</IsAotCompatible>
+[% if not cli_invariant_globalization %]    <!-- Culture-aware text: the native binary needs ICU on the host. -->
+    <CliInvariantGlobalization>false</CliInvariantGlobalization>
+[% endif %][% if cli_dotnet_tool %]    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>[[ cli_command ]]</ToolCommandName>
+    <IsPackable>true</IsPackable>
+[% endif %]  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="[[ cli_name ]].Tests" />
+  </ItemGroup>
+
+  <!-- After CliDistribution is set, so the shared settings can read it. -->
+  <Import Project="$(RepoRoot)paket-files/build/rtkelly-labs/foundations/dotnet/Common.Cli.props" />
+</Project>
