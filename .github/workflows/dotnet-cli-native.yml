@@ -180,7 +180,7 @@ jobs:
           set -euo pipefail
           fixtures=()
           if [ -n "${FIXTURES}" ]; then fixtures=(--fixtures "${FIXTURES}"); fi
-          dotnet run "${MATRIX_SCRIPT}" -- parity --cases "${CASES}" "${fixtures[@]}" --oracle "${ORACLE}" --candidate "${DISTRIBUTION}=${EXE}"
+          dotnet run "${MATRIX_SCRIPT}" -- parity --cases "${CASES}" ${fixtures[@]+"${fixtures[@]}"} --oracle "${ORACLE}" --candidate "${DISTRIBUTION}=${EXE}"
       # Exactly 1 with differences reported: a usage or compile error exits otherwise and must not pass for a catch.
       - name: Parity rejects an echo stand-in
         if: inputs.cases != '' && matrix.rid == 'linux-x64'
@@ -189,7 +189,7 @@ jobs:
           fixtures=()
           if [ -n "${FIXTURES}" ]; then fixtures=(--fixtures "${FIXTURES}"); fi
           set +e
-          dotnet run "${MATRIX_SCRIPT}" -- parity --cases "${CASES}" "${fixtures[@]}" --oracle "${ORACLE}" --candidate echo=/bin/echo > "${RUNNER_TEMP}/echo-parity.log" 2>&1
+          dotnet run "${MATRIX_SCRIPT}" -- parity --cases "${CASES}" ${fixtures[@]+"${fixtures[@]}"} --oracle "${ORACLE}" --candidate echo=/bin/echo > "${RUNNER_TEMP}/echo-parity.log" 2>&1
           code=$?
           set -e
           tail -n 5 "${RUNNER_TEMP}/echo-parity.log"
@@ -203,7 +203,7 @@ jobs:
           set -euo pipefail
           fixtures=()
           if [ -n "${FIXTURES}" ]; then fixtures=(--fixtures "${FIXTURES}"); fi
-          dotnet run "${MATRIX_SCRIPT}" -- bench --cases "${CASES}" "${fixtures[@]}" --runs "${BENCH_RUNS}" \
+          dotnet run "${MATRIX_SCRIPT}" -- bench --cases "${CASES}" ${fixtures[@]+"${fixtures[@]}"} --runs "${BENCH_RUNS}" \
             --tool "jit=${ORACLE}" --tool "${DISTRIBUTION}=${EXE}" \
             --json "${MATRIX_OUT}/bench.json" --markdown "${MATRIX_OUT}/bench.md" \
             --metrics "${MATRIX_OUT}/metrics.json" --metrics-tool "${DISTRIBUTION}" --scope "cli/${DISTRIBUTION}"
