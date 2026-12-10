@@ -61,6 +61,90 @@ jobs:
             exit 1
           fi
 
+  # Common.Cli.props: a CLI on the shared stack publishes as native AOT with zero trim or AOT warnings and passes its
+  # tests in memory and as a binary. Code that is not AOT-safe fails the build (analyzers), the publish (the native
+  # compiler) and the JIT run (reflection-based JSON is off).
+  cli-aot:
+    name: cli-aot
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      DOTNET_NOLOGO: "true"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+    defaults:
+      run:
+        working-directory: tests/consumer
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          global-json-file: tests/consumer/global.json
+      - name: Install the native toolchain
+        run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev
+      # Only CliDistribution=aot in the csproj asks for native AOT; the command line adds nothing.
+      - name: Publish the CLI as native AOT with zero trim or AOT warnings
+        run: |
+          set -euo pipefail
+          out="${RUNNER_TEMP}/aot"
+          dotnet publish src/AotCli -c Release -r linux-x64 -o "${out}" 2>&1 | tee "${RUNNER_TEMP}/publish.log"
+          if grep -E '\bIL[0-9]{4}\b' "${RUNNER_TEMP}/publish.log"; then
+            echo "::error::The publish reported trim or AOT diagnostics."
+            exit 1
+          fi
+          file "${out}/aotcli" | grep -q ELF || { echo "::error::aotcli is not a native executable."; exit 1; }
+          if compgen -G "${out}/*.dll" > /dev/null; then
+            echo "::error::The publish output holds managed assemblies, so it is not native AOT."
+            exit 1
+          fi
+          "${out}/aotcli" --version
+          "${out}/aotcli" info --json | jq -e '.name == "aotcli"'
+      - name: The tests pass in memory
+        run: dotnet test --project tests/AotCli.Tests -c Release
+      - name: The tests pass against the native binary
+        env:
+          CLI_EXECUTABLE: ${{ runner.temp }}/aot/aotcli
+        run: dotnet test --project tests/AotCli.Tests -c Release --no-build
+      - name: The analyzers fail a build that is not AOT-safe, for that reason alone
+        run: |
+          set -euo pipefail
+          if dotnet build src/AotUnsafe -c Release > "${RUNNER_TEMP}/unsafe-build.log" 2>&1; then
+            echo "::error::AotUnsafe built."
+            exit 1
+          fi
+          codes="$(grep -oE 'error [A-Z]+[0-9]+' "${RUNNER_TEMP}/unsafe-build.log" | sort -u | tr '\n' ' ')"
+          echo "Errors: ${codes}"
+          if [ "${codes}" != "error IL2026 error IL3050 " ]; then
+            cat "${RUNNER_TEMP}/unsafe-build.log"
+            echo "::error::Expected exactly IL2026 and IL3050, got: ${codes}"
+            exit 1
+          fi
+      # With the analyzers off the build passes, so only the native compiler's own analysis can fail the publish. Its
+      # warnings are errors because IlcTreatWarningsAsErrors inherits TreatWarningsAsErrors.
+      - name: The native compiler fails a publish that is not AOT-safe
+        run: |
+          set -euo pipefail
+          off=(-p:EnableTrimAnalyzer=false -p:EnableAotAnalyzer=false)
+          dotnet build src/AotUnsafe -c Release "${off[@]}"
+          if dotnet publish src/AotUnsafe -c Release -r linux-x64 -o "${RUNNER_TEMP}/unsafe" "${off[@]}" > "${RUNNER_TEMP}/unsafe-publish.log" 2>&1; then
+            echo "::error::AotUnsafe published."
+            exit 1
+          fi
+          for diagnostic in 'AOT analysis error IL3050' 'Trim analysis error IL2026'; do
+            grep -q "${diagnostic}" "${RUNNER_TEMP}/unsafe-publish.log" || { cat "${RUNNER_TEMP}/unsafe-publish.log"; echo "::error::No '${diagnostic}'."; exit 1; }
+          done
+      - name: Reflection-based JSON throws in the JIT build
+        run: |
+          set -euo pipefail
+          if out="$(dotnet src/AotUnsafe/bin/Release/net11.0/aotunsafe.dll 2>&1)"; then
+            echo "::error::Reflection-based serialization worked in the JIT build."
+            exit 1
+          fi
+          grep -q 'Reflection-based serialization has been disabled' <<< "${out}" || { echo "${out}"; exit 1; }
+
   # The docs check passes a repository that follows docs/repo-docs.md, catches each rule in one that does not, and
   # holds this repository to its own standard.
   docs:

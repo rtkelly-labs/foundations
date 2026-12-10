@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- A small CLI on the shared CLI stack (DotMake.CommandLine and Spectre.Console) that must publish as native AOT with
+       zero trim or AOT warnings. tests/consumer has no Paket, so the packages are plain PackageReference items at the
+       base-packages.json pins. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>aotcli</AssemblyName>
+    <RootNamespace>AotCli</RootNamespace>
+    <CliDistribution>aot</CliDistribution>
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="DotMake.CommandLine" Version="3.7.0" />
+    <PackageReference Include="System.CommandLine" Version="2.0.13" />
+    <PackageReference Include="Spectre.Console" Version="0.57.2" />
+    <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" Version="5.6.0" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="AotCli.Tests" />
+  </ItemGroup>
+
+  <!-- After CliDistribution is set. A consumer imports $(RepoRoot)paket-files/build/rtkelly-labs/foundations/dotnet/Common.Cli.props. -->
+  <Import Project="$(RepoRoot)../../dotnet/Common.Cli.props" />
+</Project>

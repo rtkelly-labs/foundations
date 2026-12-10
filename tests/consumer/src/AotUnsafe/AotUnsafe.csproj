@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Negative control: a CLI that serializes JSON through reflection. It does not set IsAotCompatible itself;
+       Common.Cli.props must turn the analyzers on, so a plain build fails with IL2026/IL3050. With the analyzers
+       switched off the build passes, and then the native AOT publish must fail on the same calls (the compiler's own
+       trim and AOT analysis, made errors by TreatWarningsAsErrors), and the JIT build must throw at run time because
+       reflection-based serialization is off. CI proves all three; nothing builds this project by default. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>aotunsafe</AssemblyName>
+    <RootNamespace>AotUnsafe</RootNamespace>
+    <CliDistribution>aot</CliDistribution>
+  </PropertyGroup>
+
+  <Import Project="$(RepoRoot)../../dotnet/Common.Cli.props" />
+</Project>

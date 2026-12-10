@@ -1,0 +1,5 @@
+<Project>
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
+  <!-- A consumer imports $(RepoRoot)paket-files/build/rtkelly-labs/foundations/dotnet/Common.Tests.props. -->
+  <Import Project="$(RepoRoot)../../dotnet/Common.Tests.props" />
+</Project>

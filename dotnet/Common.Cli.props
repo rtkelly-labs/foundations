@@ -1,0 +1,55 @@
+<Project InitialTargets="CommonCliCheckDistribution">
+  <!-- Opt-in build settings for a command-line tool. Import it from the CLI's own csproj, after the property group that
+       sets CliDistribution, not from Directory.Build.props (which is evaluated before the csproj and cannot see it):
+
+         <PropertyGroup>
+           <OutputType>Exe</OutputType>
+           <CliDistribution>aot</CliDistribution>
+         </PropertyGroup>
+         <Import Project="$(RepoRoot)paket-files/build/rtkelly-labs/foundations/dotnet/Common.Cli.props" />
+
+       CliDistribution picks how the tool ships:
+         aot   native AOT: one self-contained native executable per runtime identifier (the default choice)
+         r2r   self-contained ReadyToRun in a folder (not single-file; see below)
+         none  neither; a framework-dependent JIT build with the same runtime switches (what a parity oracle uses)
+
+       For every value: the trim and AOT analyzers are on (IsAotCompatible), reflection-based System.Text.Json is off in
+       the JIT build as well as the native one, and globalization is invariant, so a native binary needs no ICU on the
+       host. Set CliInvariantGlobalization to false before the import to keep ICU.
+
+       Trim and AOT warnings from publish are errors through TreatWarningsAsErrors (Common.props), which the native
+       compiler and the trimmer both inherit. OptimizationPreference and static PGO are deliberately left unset: neither
+       gave a gain above run-to-run noise. -->
+  <PropertyGroup Condition="'$(CliDistribution)' == 'aot'">
+    <PublishAot>true</PublishAot>
+    <StripSymbols>true</StripSymbols>
+  </PropertyGroup>
+
+  <!-- Not single-file: a self-contained single-file ReadyToRun publish compiles one composite image inside the bundle.
+       On .NET 11 (osx-arm64), that image ran about three times slower in most runs than the same image loaded from a
+       folder: same instructions, a third of the instructions per cycle. Revisit once the cause is known upstream. -->
+  <PropertyGroup Condition="'$(CliDistribution)' == 'r2r'">
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>false</PublishSingleFile>
+    <PublishReadyToRun>true</PublishReadyToRun>
+    <PublishTrimmed>false</PublishTrimmed>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(CliDistribution)' != ''">
+    <IsAotCompatible Condition="'$(IsAotCompatible)' == ''">true</IsAotCompatible>
+    <!-- A call that skips a source-generated JsonSerializerContext throws in the JIT build too, not only in the binary. -->
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+    <!-- Common.props turns ICU on for libraries; a native CLI defaults to invariant mode instead. -->
+    <InvariantGlobalization Condition="'$(CliInvariantGlobalization)' != 'false'">true</InvariantGlobalization>
+    <!-- Report each trim/AOT warning on its own line instead of one summary warning per assembly. -->
+    <TrimmerSingleWarn>false</TrimmerSingleWarn>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <!-- The XML doc file is for compilers and IDEs; a published tool does not ship it. -->
+    <PublishDocumentationFile>false</PublishDocumentationFile>
+  </PropertyGroup>
+
+  <Target Name="CommonCliCheckDistribution">
+    <Error Condition="'$(CliDistribution)' != 'aot' and '$(CliDistribution)' != 'r2r' and '$(CliDistribution)' != 'none'"
+           Text="Common.Cli.props: set CliDistribution to aot, r2r or none before importing it (it is '$(CliDistribution)')." />
+  </Target>
+</Project>
