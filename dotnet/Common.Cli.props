@@ -10,7 +10,7 @@
 
        CliDistribution picks how the tool ships:
          aot   native AOT: one self-contained native executable per runtime identifier (the default choice)
-         r2r   self-contained, single-file, ReadyToRun
+         r2r   self-contained ReadyToRun in a folder (not single-file; see below)
          none  neither; a framework-dependent JIT build with the same runtime switches (what a parity oracle uses)
 
        For every value: the trim and AOT analyzers are on (IsAotCompatible), reflection-based System.Text.Json is off in
@@ -25,11 +25,13 @@
     <StripSymbols>true</StripSymbols>
   </PropertyGroup>
 
+  <!-- Not single-file: a self-contained single-file ReadyToRun publish compiles one composite image inside the bundle.
+       On .NET 11 (osx-arm64), that image ran about three times slower in most runs than the same image loaded from a
+       folder: same instructions, a third of the instructions per cycle. Revisit once the cause is known upstream. -->
   <PropertyGroup Condition="'$(CliDistribution)' == 'r2r'">
     <SelfContained>true</SelfContained>
-    <PublishSingleFile>true</PublishSingleFile>
+    <PublishSingleFile>false</PublishSingleFile>
     <PublishReadyToRun>true</PublishReadyToRun>
-    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <PublishTrimmed>false</PublishTrimmed>
   </PropertyGroup>
 
