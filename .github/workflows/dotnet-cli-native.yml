@@ -1,0 +1,244 @@
+name: dotnet-cli-native
+
+# Reusable native CLI workflow: one job per runtime identifier publishes the CLI with its JIT oracle, smoke-tests the
+# binary, runs the behaviour tests against it, proves parity with the JIT build and uploads it.
+#
+# Native AOT cannot cross-compile between operating systems, so each RID runs on its own runner. The caller decides
+# which RIDs run when; the in-memory unit and behaviour tests stay in its dotnet-ci shards, where coverage is counted.
+# The repo must import the foundations files through Paket's `Build` group, including dotnet/scripts/cli-matrix.cs
+# (see README.md).
+#
+#   native:
+#     permissions:
+#       contents: read
+#     uses: rtkelly-labs/foundations/.github/workflows/dotnet-cli-native.yml@<sha>
+#     with:
+#       project: src/SampleCli/SampleCli.csproj
+#       rids: '[{"rid": "linux-x64", "runner": "ubuntu-latest"}]'
+#       specs-project: tests/SampleCli.Specs/SampleCli.Specs.csproj
+#       cases: matrix/cases.json
+
+on:
+  workflow_call:
+    inputs:
+      project:
+        description: The CLI project (.csproj), relative to working-directory.
+        type: string
+        required: true
+      rids:
+        description: >-
+          JSON array of `{rid, runner}`, such as [{"rid": "linux-x64", "runner": "ubuntu-latest"},
+          {"rid": "osx-arm64", "runner": "macos-latest"}]. Each runner must run the RID's operating system.
+        type: string
+        required: true
+      distribution:
+        description: How the CLI ships, `aot` or `r2r`. The JIT oracle is always published alongside it.
+        type: string
+        default: aot
+      specs-project:
+        description: >-
+          A test project that runs against the executable named by CLI_EXECUTABLE. Empty skips the binary run. On
+          linux-x64 it also runs against /bin/echo and must pass nothing, so it needs Microsoft.Testing.Extensions.TrxReport.
+        type: string
+        default: ""
+      cases:
+        description: The cli-matrix case manifest (cases.json). Empty skips parity and bench.
+        type: string
+        default: ""
+      fixtures:
+        description: The `{fixtures}` folder for the cases. Empty means the `fixtures` folder next to the manifest.
+        type: string
+        default: ""
+      bench:
+        description: Also benchmark the JIT and native builds, and write the tables to the job summary.
+        type: boolean
+        default: false
+      bench-runs:
+        description: Timed runs per bench case.
+        type: number
+        default: 9
+      timeout-minutes:
+        description: Timeout for each job.
+        type: number
+        default: 30
+      working-directory:
+        description: The repository folder holding global.json and the project.
+        type: string
+        default: "."
+      foundations-path:
+        description: Where Paket restores the foundations files, relative to working-directory.
+        type: string
+        default: paket-files/build/rtkelly-labs/foundations
+
+permissions: {}
+
+env:
+  DOTNET_NOLOGO: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+
+jobs:
+  native:
+    name: native (${{ matrix.rid }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(inputs.rids) }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ inputs.working-directory }}
+    env:
+      RID: ${{ matrix.rid }}
+      PROJECT: ${{ inputs.project }}
+      DISTRIBUTION: ${{ inputs.distribution }}
+      SPECS: ${{ inputs.specs-project }}
+      CASES: ${{ inputs.cases }}
+      FIXTURES: ${{ inputs.fixtures }}
+      BENCH_RUNS: ${{ inputs.bench-runs }}
+      MATRIX_SCRIPT: ${{ inputs.foundations-path }}/dotnet/scripts/cli-matrix.cs
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          global-json-file: ${{ inputs.working-directory }}/global.json
+      - name: Cache NuGet packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.nuget/packages
+          key: nuget-native-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(format('{0}/paket.lock', inputs.working-directory), format('{0}/**/*.csproj', inputs.working-directory), format('{0}/global.json', inputs.working-directory)) }}
+      - name: Check the inputs
+        run: |
+          set -euo pipefail
+          case "${DISTRIBUTION}" in
+            aot | r2r) ;;
+            *) echo "::error::distribution must be aot or r2r, not '${DISTRIBUTION}'."; exit 1 ;;
+          esac
+      # Native AOT links with the platform toolchain; time(1) reports peak memory for bench.
+      - name: Install the native toolchain
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev time
+      # Directory.Build.props imports files Paket restores, so Paket runs before MSBuild evaluates any project.
+      - name: Restore
+        run: |
+          set -euo pipefail
+          if [ -f .config/dotnet-tools.json ]; then dotnet tool restore; fi
+          if [ -f paket.dependencies ]; then dotnet paket restore; fi
+          dotnet restore "${PROJECT}"
+      - name: Publish the JIT oracle and the ${{ inputs.distribution }} build
+        run: |
+          set -euo pipefail
+          out="${RUNNER_TEMP}/cli-matrix"
+          dotnet run "${MATRIX_SCRIPT}" -- publish --project "${PROJECT}" --rid "${RID}" --out "${out}" --flavours "jit,${DISTRIBUTION}"
+          {
+            echo "MATRIX_OUT=${out}"
+            echo "ORACLE=$(jq -r '.jit.path' "${out}/variants.json")"
+            echo "EXE=$(jq -r --arg d "${DISTRIBUTION}" '.[$d].path' "${out}/variants.json")"
+          } >> "${GITHUB_ENV}"
+      - name: Smoke-test the binary
+        run: |
+          set -euo pipefail
+          "${EXE}" --version
+      - name: Run the behaviour tests against the binary
+        if: inputs.specs-project != ''
+        run: |
+          set -euo pipefail
+          dotnet build "${SPECS}" -c Release
+          CLI_EXECUTABLE="${EXE}" dotnet test --project "${SPECS}" -c Release --no-build
+      # Every test that runs against an executable must reject one that only echoes its arguments. One failing test is
+      # not enough: a test that passes here asserts nothing about the tool.
+      - name: The behaviour tests reject an echo stand-in
+        if: inputs.specs-project != '' && matrix.rid == 'linux-x64'
+        run: |
+          set -euo pipefail
+          results="${RUNNER_TEMP}/echo-results"
+          set +e
+          CLI_EXECUTABLE=/bin/echo dotnet test --project "${SPECS}" -c Release --no-build --report-trx --results-directory "${results}"
+          set -e
+          shopt -s nullglob
+          trx=("${results}"/*.trx)
+          if [ "${#trx[@]}" -eq 0 ]; then
+            echo "::error::No TRX report; the specs project needs Microsoft.Testing.Extensions.TrxReport."
+            exit 1
+          fi
+          counters="$(grep -ho '<Counters [^>]*>' "${trx[@]}")"
+          passed="$(grep -o ' passed="[0-9]*"' <<< "${counters}" | tr -dc "0-9\n" | awk "{ s += \$1 } END { print s + 0 }")"
+          failed="$(grep -o ' failed="[0-9]*"' <<< "${counters}" | tr -dc "0-9\n" | awk "{ s += \$1 } END { print s + 0 }")"
+          echo "Against /bin/echo: ${passed} passed, ${failed} failed."
+          if [ "${passed}" -ne 0 ] || [ "${failed}" -eq 0 ]; then
+            echo "::error::${passed} test(s) passed against /bin/echo; each must check what the tool wrote, not only that it ran."
+            exit 1
+          fi
+      - name: Parity with the JIT build
+        if: inputs.cases != ''
+        run: |
+          set -euo pipefail
+          fixtures=()
+          if [ -n "${FIXTURES}" ]; then fixtures=(--fixtures "${FIXTURES}"); fi
+          dotnet run "${MATRIX_SCRIPT}" -- parity --cases "${CASES}" "${fixtures[@]}" --oracle "${ORACLE}" --candidate "${DISTRIBUTION}=${EXE}"
+      # Exactly 1 with differences reported: a usage or compile error exits otherwise and must not pass for a catch.
+      - name: Parity rejects an echo stand-in
+        if: inputs.cases != '' && matrix.rid == 'linux-x64'
+        run: |
+          set -euo pipefail
+          fixtures=()
+          if [ -n "${FIXTURES}" ]; then fixtures=(--fixtures "${FIXTURES}"); fi
+          set +e
+          dotnet run "${MATRIX_SCRIPT}" -- parity --cases "${CASES}" "${fixtures[@]}" --oracle "${ORACLE}" --candidate echo=/bin/echo > "${RUNNER_TEMP}/echo-parity.log" 2>&1
+          code=$?
+          set -e
+          tail -n 5 "${RUNNER_TEMP}/echo-parity.log"
+          if [ "${code}" -ne 1 ] || ! grep -Eq '^PARITY: [0-9]+ difference\(s\)\.$' "${RUNNER_TEMP}/echo-parity.log"; then
+            echo "::error::Parity did not reject /bin/echo (exit ${code})."
+            exit 1
+          fi
+      - name: Bench
+        if: inputs.bench && inputs.cases != ''
+        run: |
+          set -euo pipefail
+          fixtures=()
+          if [ -n "${FIXTURES}" ]; then fixtures=(--fixtures "${FIXTURES}"); fi
+          dotnet run "${MATRIX_SCRIPT}" -- bench --cases "${CASES}" "${fixtures[@]}" --runs "${BENCH_RUNS}" \
+            --tool "jit=${ORACLE}" --tool "${DISTRIBUTION}=${EXE}" \
+            --json "${MATRIX_OUT}/bench.json" --markdown "${MATRIX_OUT}/bench.md" \
+            --metrics "${MATRIX_OUT}/metrics.json" --metrics-tool "${DISTRIBUTION}" --scope "cli/${DISTRIBUTION}"
+          {
+            echo "### ${RID}"
+            echo
+            cat "${MATRIX_OUT}/bench.md"
+          } >> "${GITHUB_STEP_SUMMARY}"
+      # A stable layout a release workflow can collect: the executable under its command name, plus LICENSE and
+      # README.md when the repository has them. Artifacts do not keep file modes; restore the executable bit on use.
+      - name: Stage the artifact
+        run: |
+          set -euo pipefail
+          dist="${RUNNER_TEMP}/cli-dist"
+          mkdir -p "${dist}"
+          cp "${EXE}" "${dist}/"
+          for file in LICENSE README.md; do
+            if [ -f "${GITHUB_WORKSPACE}/${file}" ]; then cp "${GITHUB_WORKSPACE}/${file}" "${dist}/"; fi
+          done
+          ls -la "${dist}"
+      - name: Upload the binary
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: cli-${{ matrix.rid }}
+          path: ${{ runner.temp }}/cli-dist
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload the matrix reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: cli-${{ matrix.rid }}-matrix
+          path: |
+            ${{ runner.temp }}/cli-matrix/variants.json
+            ${{ runner.temp }}/cli-matrix/bench.*
+            ${{ runner.temp }}/cli-matrix/metrics.json
+          if-no-files-found: ignore
+          retention-days: 14

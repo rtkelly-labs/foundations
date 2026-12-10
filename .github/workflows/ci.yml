@@ -227,6 +227,41 @@ jobs:
           jq -e '.scope == "cli/aot" and (.metrics | has("startup/version/medianMs") and has("throughput/small/medianMs")
             and has("throughput/small/peakRssMiB") and has("size/shippedKiB"))' "${out}/metrics.json"
 
+  # The reusable native CLI workflow, called the way a repository calls it, against tests/consumer on linux-x64: publish,
+  # smoke test, the tests against the binary and against an echo stand-in, parity, bench and the artifact.
+  cli-native:
+    name: cli-native
+    permissions:
+      contents: read
+    uses: ./.github/workflows/dotnet-cli-native.yml
+    with:
+      working-directory: tests/consumer
+      foundations-path: ../..
+      project: src/AotCli/AotCli.csproj
+      rids: '[{"rid": "linux-x64", "runner": "ubuntu-latest"}]'
+      specs-project: tests/AotCli.Tests/AotCli.Tests.csproj
+      cases: matrix/cases.json
+      bench: true
+      bench-runs: 3
+      timeout-minutes: 15
+
+  # actionlint over the reusable native CLI workflow: expressions, inputs, contexts and its shell steps.
+  workflow-lint:
+    name: workflow-lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: actionlint
+        run: |
+          set -euo pipefail
+          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
+          "$(go env GOPATH)/bin/actionlint" .github/workflows/dotnet-cli-native.yml
+
   # The docs check passes a repository that follows docs/repo-docs.md, catches each rule in one that does not, and
   # holds this repository to its own standard.
   docs:

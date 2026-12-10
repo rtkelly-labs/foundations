@@ -155,6 +155,72 @@ jobs:
 The jobs report as `<caller job> / analyze`, `<caller job> / format`, `<caller job> / dotnet (<shard>)` and
 `<caller job> / dotnet-coverage`. Make the aggregate `ci` job the required check, not these.
 
+## Shipping a CLI as native binaries
+
+Add `dotnet/Common.Cli.props` and `dotnet/scripts/cli-matrix.cs` to the Paket `Build` group. In the CLI's csproj, set
+`<CliDistribution>aot</CliDistribution>` (or `r2r`), then import
+`$(RepoRoot)paket-files/build/rtkelly-labs/foundations/dotnet/Common.Cli.props` below that property group.
+
+Call the native workflow from `ci.yml`. Every pull request builds `linux-x64`; the full matrix runs on `main`, on the
+nightly schedule and on pull requests labelled `native`:
+
+```yaml
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+  push:
+    branches: [main]
+  schedule:
+    - cron: "0 3 * * *"
+jobs:
+  rids:
+    runs-on: ubuntu-latest
+    permissions: {}
+    outputs:
+      matrix: ${{ steps.pick.outputs.matrix }}
+    steps:
+      - id: pick
+        env:
+          EVENT: ${{ github.event_name }}
+          NATIVE: ${{ contains(github.event.pull_request.labels.*.name, 'native') }}
+          PR: '[{"rid": "linux-x64", "runner": "ubuntu-latest"}]'
+          ALL: >-
+            [{"rid": "linux-x64", "runner": "ubuntu-latest"}, {"rid": "linux-arm64", "runner": "ubuntu-24.04-arm"},
+             {"rid": "osx-arm64", "runner": "macos-latest"}, {"rid": "win-x64", "runner": "windows-latest"}]
+        run: |
+          if [ "${EVENT}" = pull_request ] && [ "${NATIVE}" != true ]; then m="${PR}"; else m="${ALL}"; fi
+          echo "matrix=${m}" >> "${GITHUB_OUTPUT}"
+  native:
+    needs: rids
+    permissions:
+      contents: read
+    uses: rtkelly-labs/foundations/.github/workflows/dotnet-cli-native.yml@<sha>
+    with:
+      project: src/SampleCli/SampleCli.csproj
+      rids: ${{ needs.rids.outputs.matrix }}
+      specs-project: tests/SampleCli.Specs/SampleCli.Specs.csproj
+      cases: matrix/cases.json
+      bench: ${{ github.event_name == 'schedule' }}
+```
+
+Add `native` to the aggregate `ci` job's `needs`.
+
+| Input | Default | Meaning |
+| --- | --- | --- |
+| `project` | (required) | CLI csproj |
+| `rids` | (required) | JSON array of `{rid, runner}`; native AOT builds only on the RID's own OS |
+| `distribution` | `aot` | `aot` or `r2r` |
+| `specs-project` | `""` | Tests run against `CLI_EXECUTABLE`; on `linux-x64` they must also pass nothing against `/bin/echo` |
+| `cases` | `""` | `cli-matrix.cs` case manifest; empty skips parity |
+| `fixtures` | `""` | `{fixtures}`; empty means `fixtures/` next to the manifest |
+| `bench` / `bench-runs` | `false` / `9` | Benchmark JIT against native, into the job summary |
+| `timeout-minutes` | `30` | Per job |
+| `working-directory` | `.` | Folder holding `global.json` and the project |
+| `foundations-path` | `paket-files/build/rtkelly-labs/foundations` | Where Paket restores the files |
+
+Jobs report as `<caller job> / native (<rid>)`. Each uploads `cli-<rid>` (the executable, `LICENSE`, `README.md`;
+artifacts drop the executable bit) and `cli-<rid>-matrix` (`variants.json`, bench reports, metrics).
+
 ## Checking docs
 
 Any repository, C# or not, can run the docs check from its CI:
