@@ -95,6 +95,8 @@ jobs:
       RID: ${{ matrix.rid }}
       PROJECT: ${{ inputs.project }}
       DISTRIBUTION: ${{ inputs.distribution }}
+      # Paket authenticates github dependencies only through an auth key and its credential store (docs/paket-auth.md).
+      PAKET_GITHUB_TOKEN: ${{ github.token }}
       SPECS: ${{ inputs.specs-project }}
       CASES: ${{ inputs.cases }}
       FIXTURES: ${{ inputs.fixtures }}
@@ -128,7 +130,10 @@ jobs:
         run: |
           set -euo pipefail
           if [ -f .config/dotnet-tools.json ]; then dotnet tool restore; fi
-          if [ -f paket.dependencies ]; then dotnet paket restore; fi
+          if [ -f paket.dependencies ]; then
+            dotnet paket config add-token github "${PAKET_GITHUB_TOKEN}"
+            dotnet paket restore
+          fi
           dotnet restore "${PROJECT}"
       - name: Publish the JIT oracle and the ${{ inputs.distribution }} build
         run: |
@@ -213,13 +218,19 @@ jobs:
             cat "${MATRIX_OUT}/bench.md"
           } >> "${GITHUB_STEP_SUMMARY}"
       # A stable layout a release workflow can collect: the executable under its command name, plus LICENSE and
-      # README.md when the repository has them. Artifacts do not keep file modes; restore the executable bit on use.
+      # README.md when the repository has them. A ReadyToRun build needs its whole folder (runtime and assemblies), so
+      # r2r ships the publish folder without symbols. Artifacts do not keep file modes; restore the executable bit on use.
       - name: Stage the artifact
         run: |
           set -euo pipefail
           dist="${RUNNER_TEMP}/cli-dist"
           mkdir -p "${dist}"
-          cp "${EXE}" "${dist}/"
+          if [ "${DISTRIBUTION}" = r2r ]; then
+            cp -R "$(dirname "${EXE}")/." "${dist}/"
+            rm -f "${dist}"/*.pdb "${dist}"/*.dbg
+          else
+            cp "${EXE}" "${dist}/"
+          fi
           for file in LICENSE README.md; do
             if [ -f "${GITHUB_WORKSPACE}/${file}" ]; then cp "${GITHUB_WORKSPACE}/${file}" "${dist}/"; fi
           done

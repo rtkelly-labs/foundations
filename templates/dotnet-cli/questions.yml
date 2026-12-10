@@ -1,5 +1,5 @@
 # dotnet-cli: one command-line tool that ships as native binaries, under src/<name> and tests/<name>.Tests, with its
-# parity cases in matrix/ and its native workflow in .github/workflows/cli-<command>.yml. Apply it after
+# parity cases in matrix/<command>/ and its native workflow in .github/workflows/cli-<command>.yml. Apply it after
 # dotnet-solution, once per tool; each instance keeps its answers in .copier/dotnet-cli-<name>.yml. Keys here are
 # unique across the catalogue; a default may read root questions, data passed with --data-file, and questions earlier
 # in this file, never another template's questions.
@@ -83,7 +83,7 @@ cli_specs:
 
 cli_parity:
   type: bool
-  help: Generate matrix/cases.json, and prove each binary matches the JIT build on it (cli-matrix.cs parity)?
+  help: Generate matrix/<command>/cases.json, and prove each binary matches the JIT build on it (cli-matrix.cs parity)?
   when: "[[ template == 'dotnet-cli' ]]"
   default: true
 
