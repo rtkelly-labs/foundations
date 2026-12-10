@@ -9,7 +9,7 @@ file under `.copier/`, so each template, and each instance of one, updates on it
 | `repo` | CI workflow, `.editorconfig`, `.ls-lint.yml` | `.copier/repo.yml` |
 | `dotnet-solution` | `.slnx`, `paket.dependencies`, `global.json`, Paket tool pin, `Directory.Build.*`, `.globalconfig` | `.copier/dotnet-solution.yml` |
 | `dotnet-library` | `src/<Name>` and `tests/<Name>.Tests`: a library, CLI or source generator, AOT-compatible by default | `.copier/dotnet-library-<Name>.yml` |
-| `dotnet-cli` | `src/<Name>` and `tests/<Name>.Tests`: a CLI shipped as native binaries, `matrix/cases.json`, `.github/workflows/cli-<command>.yml` | `.copier/dotnet-cli-<Name>.yml` |
+| `dotnet-cli` | `src/<Name>` and `tests/<Name>.Tests`: a CLI shipped as native binaries, `matrix/<command>/cases.json`, `.github/workflows/cli-<command>.yml` | `.copier/dotnet-cli-<Name>.yml` |
 | `ts-project` | A Vite SPA, Next static app or TypeScript library in `ts_dir` | `.copier/ts-project[-<dir>].yml` |
 
 ## Composing a repository
@@ -42,7 +42,7 @@ in the `.slnx` (`dotnet sln add -s src ...`, after `dotnet paket install`), and 
   AOT-safe.
 - `tests/<Name>.Tests`: unit tests in memory, and `CliSpecs`, which run in memory or, with `CLI_EXECUTABLE` set,
   against a binary. Every other test skips then, so a stand-in such as `/bin/echo` passes nothing.
-- `matrix/cases.json`: the parity and bench cases.
+- `matrix/<command>/cases.json`: the parity and bench cases, one folder per CLI.
 - `.github/workflows/cli-<command>.yml`: calls `dotnet-cli-native.yml` at the pinned commit. Its `cli-<command>` job
   is the check to require.
 
@@ -55,7 +55,7 @@ in the `.slnx` (`dotnet sln add -s src ...`, after `dotnet paket install`), and 
 | `cli_rids` | `linux-x64`, `linux-arm64`, `osx-arm64`, `win-x64` | Also `osx-x64` and `win-arm64` |
 | `cli_all_rids_on_pr` | `false` | If false, a pull request builds `linux-x64` only, and the full set runs on `main`, on the schedule, on manual runs and on pull requests labelled `native` |
 | `cli_specs` | `true` | Generate `CliSpecs` and run them against each binary |
-| `cli_parity` | `true` | Generate `matrix/cases.json` and prove each binary matches the JIT build |
+| `cli_parity` | `true` | Generate `matrix/<command>/cases.json` and prove each binary matches the JIT build |
 | `cli_bench` | `true` | Benchmark JIT against native weekly and on manual runs (needs `cli_parity`) |
 | `cli_dotnet_tool` | `false` | Also pack a framework-dependent `dotnet tool` |
 

@@ -73,7 +73,7 @@ jobs:
       rids: ${{ needs.rids.outputs.matrix }}
       distribution: [[ cli_distribution ]]
 [% if cli_specs %]      specs-project: tests/[[ cli_name ]].Tests/[[ cli_name ]].Tests.csproj
-[% endif %][% if cli_parity %]      cases: matrix/cases.json
+[% endif %][% if cli_parity %]      cases: matrix/[[ cli_command ]]/cases.json
 [% endif %][% if bench %]      bench: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
 [% endif %]
   # The check to require: it fails unless every job above succeeded or was skipped.

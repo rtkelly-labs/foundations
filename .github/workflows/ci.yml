@@ -250,6 +250,23 @@ jobs:
       bench-runs: 3
       timeout-minutes: 15
 
+  # The same workflow with distribution r2r: a self-contained ReadyToRun folder, staged whole as the artifact.
+  cli-native-r2r:
+    name: cli-native-r2r
+    permissions:
+      contents: read
+    uses: ./.github/workflows/dotnet-cli-native.yml
+    with:
+      working-directory: tests/consumer
+      foundations-path: ../..
+      project: src/AotCli/AotCli.csproj
+      distribution: r2r
+      rids: '[{"rid": "linux-x64", "runner": "ubuntu-latest"}]'
+      specs-project: tests/AotCli.Tests/AotCli.Tests.csproj
+      cases: matrix/cases.json
+      bench: false
+      timeout-minutes: 15
+
   # actionlint over the reusable native CLI workflow: expressions, inputs, contexts and its shell steps.
   workflow-lint:
     name: workflow-lint
@@ -562,7 +579,7 @@ jobs:
           copy --data-file "${out}/.copier/repo.yml" -d template=dotnet-solution
           copy --data-file "${out}/.copier/dotnet-solution.yml" -d template=dotnet-cli -d cli_name=SampleApp.Cli
           ls "${out}/.copier"
-          test -f "${out}/.github/workflows/cli-sampleapp-cli.yml" -a -f "${out}/matrix/cases.json"
+          test -f "${out}/.github/workflows/cli-sampleapp-cli.yml" -a -f "${out}/matrix/sampleapp-cli/cases.json"
           # coverlet matches module names case-sensitively; the CLI's assembly is sampleapp-cli.
           grep -qF -- '--coverlet-include [SampleApp*]* --coverlet-include [sampleapp*]*' "${out}/.github/workflows/ci.yml"
       - name: Conformance fails until the after-copy edits are made
@@ -703,7 +720,7 @@ jobs:
         working-directory: ${{ runner.temp }}/starter
         run: |
           set -euo pipefail
-          dotnet run paket-files/build/rtkelly-labs/foundations/dotnet/scripts/cli-matrix.cs -- parity --cases matrix/cases.json \
+          dotnet run paket-files/build/rtkelly-labs/foundations/dotnet/scripts/cli-matrix.cs -- parity --cases matrix/sampleapp-cli/cases.json \
             --oracle "${RUNNER_TEMP}/matrix/jit/sampleapp-cli" --candidate "aot=${RUNNER_TEMP}/matrix/aot/sampleapp-cli"
       - name: actionlint over the generated native workflow
         if: matrix.cli_template
