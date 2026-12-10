@@ -1,0 +1,100 @@
+# dotnet-cli: one command-line tool that ships as native binaries, under src/<name> and tests/<name>.Tests, with its
+# parity cases in matrix/ and its native workflow in .github/workflows/cli-<command>.yml. Apply it after
+# dotnet-solution, once per tool; each instance keeps its answers in .copier/dotnet-cli-<name>.yml. Keys here are
+# unique across the catalogue; a default may read root questions, data passed with --data-file, and questions earlier
+# in this file, never another template's questions.
+
+_exclude:
+  - |
+    [% if template == 'dotnet-cli' %]
+    [# Tests that run against the published binary: left out when cli_specs is off. #]
+    [% if not cli_specs %]
+    /tests/[[ cli_name ]].Tests/CliSpecs.cs
+    [% endif %]
+    [# Parity cases: left out when cli_parity is off. Bench reads the same cases, so it goes too. #]
+    [% if not cli_parity %]
+    /matrix
+    [% endif %]
+    [% endif %]
+
+cli_name:
+  type: str
+  help: >-
+    Project name, also its namespace (e.g. MyApp or MyApp.Cli). Start it with the repository name so the CI
+    coverage filter from repo includes it.
+  when: "[[ template == 'dotnet-cli' ]]"
+  default: "[[ solution_name | default(project_name) ]]"
+  validator: "[% if not cli_name or ' ' in cli_name or '/' in cli_name %]Project name must be non-empty and contain no spaces or slashes.[% endif %]"
+
+cli_command:
+  type: str
+  help: The command users type, also the executable's name (lower case, e.g. myapp).
+  when: "[[ template == 'dotnet-cli' ]]"
+  default: "[[ cli_name | lower | replace('.', '-') ]]"
+  validator: >-
+    [% if not cli_command or cli_command != cli_command | lower or ' ' in cli_command or '/' in cli_command
+    or '.' in cli_command %]The command must be non-empty, lower case, and contain no spaces, slashes or dots.[% endif %]
+
+cli_distribution:
+  type: str
+  help: How the tool ships (CliDistribution in Common.Cli.props).
+  when: "[[ template == 'dotnet-cli' ]]"
+  choices:
+    Native AOT, one self-contained executable per runtime identifier: aot
+    Self-contained ReadyToRun, a folder per runtime identifier: r2r
+  default: aot
+
+cli_invariant_globalization:
+  type: bool
+  help: >-
+    Run with invariant globalization, so a native binary needs no ICU on the host? Choose No for culture-aware text
+    (the binary then needs ICU installed).
+  when: "[[ template == 'dotnet-cli' ]]"
+  default: true
+
+cli_rids:
+  type: str
+  help: Runtime identifiers to build native binaries for. Each runs on its own runner.
+  when: "[[ template == 'dotnet-cli' ]]"
+  multiselect: true
+  choices:
+    Linux x64 (ubuntu-latest): linux-x64
+    Linux Arm64 (ubuntu-24.04-arm): linux-arm64
+    macOS Arm64 (macos-latest): osx-arm64
+    macOS x64 (macos-15-intel): osx-x64
+    Windows x64 (windows-latest): win-x64
+    Windows Arm64 (windows-11-arm): win-arm64
+  default: [linux-x64, linux-arm64, osx-arm64, win-x64]
+  validator: "[% if not cli_rids %]Choose at least one runtime identifier.[% endif %]"
+
+cli_all_rids_on_pr:
+  type: bool
+  help: >-
+    Build every runtime identifier on every pull request? If No, a pull request builds linux-x64 only, and the full
+    set (macOS included) runs on main, on the schedule and on pull requests labelled native.
+  when: "[[ template == 'dotnet-cli' ]]"
+  default: false
+
+cli_specs:
+  type: bool
+  help: Generate behaviour tests that also run against the published binary (CLI_EXECUTABLE) on every RID?
+  when: "[[ template == 'dotnet-cli' ]]"
+  default: true
+
+cli_parity:
+  type: bool
+  help: Generate matrix/cases.json, and prove each binary matches the JIT build on it (cli-matrix.cs parity)?
+  when: "[[ template == 'dotnet-cli' ]]"
+  default: true
+
+cli_bench:
+  type: bool
+  help: Benchmark the JIT and native builds on the same cases, weekly and on manual runs, into the job summary?
+  when: "[[ template == 'dotnet-cli' and cli_parity ]]"
+  default: true
+
+cli_dotnet_tool:
+  type: bool
+  help: Also pack a framework-dependent dotnet tool (PackAsTool)? The native binaries are the product.
+  when: "[[ template == 'dotnet-cli' ]]"
+  default: false

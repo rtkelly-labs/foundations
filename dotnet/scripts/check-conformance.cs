@@ -9,10 +9,12 @@
 // required Paket tooling (.NET), base-packages.json policy, solution format (.slnx), shared imports, and TS UI baseline.
 //
 // Answers come from .copier/*.yml, one file per applied template (repo, dotnet-solution, dotnet-library-<name>,
-// ts-project[-<dir>]), and from the single template's .copier-answers.yml in repositories not yet migrated.
+// dotnet-cli-<name>, ts-project[-<dir>]), and from the single template's .copier-answers.yml in repositories not yet migrated.
 
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using System.Xml;
+using System.Xml.Linq;
 
 var repoDir = Directory.GetCurrentDirectory();
 string? expectedSha = null;
@@ -91,6 +93,7 @@ foreach (var (_, values) in answerFiles
 }
 
 var libraries = answerFiles.Where(static f => TemplateOf(f) == "dotnet-library").ToList();
+var clis = answerFiles.Where(static f => TemplateOf(f) == "dotnet-cli").ToList();
 var tsProjects = answerFiles.Where(static f => TemplateOf(f) == "ts-project").ToList();
 
 var hasDotnetFiles = File.Exists(Path.Combine(repoDir, "Directory.Build.props"))
@@ -155,8 +158,16 @@ if (checkDotnet)
         archetypes.Add("library");
     }
 
+    // A dotnet-cli project needs the cli-scoped base packages, whatever the libraries are.
+    if (clis.Count > 0)
+    {
+        archetypes.Add("cli");
+    }
+
     CheckDotnetConformance(repoDir, answers, archetypes, basePackagesPath, findings, notes, observedShas);
-    CheckLibraries(repoDir, libraries, findings);
+    CheckProjects(repoDir, [.. libraries.Select(static f => (f.Source, f.Values.GetValueOrDefault("library_name")))], "library_name", findings);
+    CheckProjects(repoDir, [.. clis.Select(static f => (f.Source, f.Values.GetValueOrDefault("cli_name")))], "cli_name", findings);
+    CheckClis(repoDir, clis, findings);
 }
 
 if (checkTs)
@@ -397,7 +408,7 @@ static void CheckPaketBasePackages(
     foreach (var raw in depsText.Split('\n'))
     {
         var line = raw.Trim();
-        if (line.Length == 0 || line.StartsWith("//", StringComparison.Ordinal) || line.StartsWith('#'))
+        if (line.Length == 0 || line.StartsWith("//", StringComparison.Ordinal) || line.StartsWith('#', StringComparison.Ordinal))
         {
             continue;
         }
@@ -530,7 +541,7 @@ static Dictionary<string, string> ReadAnswers(string path)
     foreach (var rawLine in File.ReadAllLines(path))
     {
         var line = rawLine.Trim();
-        if (line.Length == 0 || line.StartsWith('#'))
+        if (line.Length == 0 || line.StartsWith('#', StringComparison.Ordinal))
         {
             continue;
         }
@@ -552,12 +563,12 @@ static string TemplateOf((string Source, Dictionary<string, string> Values) file
         : file.Source == ".copier-answers.yml" ? "single"
         : "unknown";
 
-// A template cannot edit files another owns, so each dotnet-library instance asks for two edits after copy: its
-// projects in the .slnx, and its tests in the CI workflow. These rules fail until both are made.
-static void CheckLibraries(
-    string repoDir, List<(string Source, Dictionary<string, string> Values)> libraries, List<string> findings)
+// A template cannot edit files another owns, so each dotnet-library and dotnet-cli instance asks for two edits after
+// copy: its projects in the .slnx, and its tests in the CI workflow. These rules fail until both are made.
+static void CheckProjects(
+    string repoDir, List<(string Source, string? Name)> projects, string nameKey, List<string> findings)
 {
-    if (libraries.Count == 0)
+    if (projects.Count == 0)
     {
         return;
     }
@@ -574,11 +585,11 @@ static void CheckLibraries(
             .Where(static text => text.Contains("foundations/.github/workflows/dotnet-ci.yml@", StringComparison.Ordinal))]
         : [];
 
-    foreach (var (source, values) in libraries)
+    foreach (var (source, name) in projects)
     {
-        if (!values.TryGetValue("library_name", out var name) || name.Length == 0)
+        if (string.IsNullOrEmpty(name))
         {
-            findings.Add($"{source} does not record library_name.");
+            findings.Add($"{source} does not record {nameKey}.");
             continue;
         }
 
@@ -606,6 +617,215 @@ static void CheckLibraries(
             findings.Add($"{tests} is not in any dotnet-ci.yml test shard. Add it to the shards in the CI workflow.");
         }
     }
+}
+
+// A native CLI fails at runtime, not at build time, when code it calls is not AOT-safe. The analyzers catch that only
+// in projects that set IsAotCompatible, so the CLI and every project it references, transitively, must set it. Test
+// projects and netstandard projects (source generators, which cannot set it) are exempt.
+static void CheckClis(string repoDir, List<(string Source, Dictionary<string, string> Values)> clis, List<string> findings)
+{
+    if (clis.Count == 0)
+    {
+        return;
+    }
+
+    var paketDepsPath = Path.Combine(repoDir, "paket.dependencies");
+    if (File.Exists(paketDepsPath))
+    {
+        var depsText = File.ReadAllText(paketDepsPath);
+        foreach (var file in new[] { "dotnet/Common.Cli.props", "dotnet/scripts/cli-matrix.cs" })
+        {
+            if (!Regex.IsMatch(depsText, $@"^\s*github\s+rtkelly-labs/foundations:\S+\s+{Regex.Escape(file)}\b", RegexOptions.Multiline))
+            {
+                findings.Add($"paket.dependencies does not list {file} in group Build. Run: uvx copier update -a .copier/dotnet-solution.yml");
+            }
+        }
+    }
+
+    var workflowsDir = Path.Combine(repoDir, ".github", "workflows");
+    List<string> nativeWorkflows = Directory.Exists(workflowsDir)
+        ? [.. Directory.EnumerateFiles(workflowsDir, "*.yml")
+            .Select(File.ReadAllText)
+            .Where(static text => text.Contains("foundations/.github/workflows/dotnet-cli-native.yml@", StringComparison.Ordinal))]
+        : [];
+
+    foreach (var (source, values) in clis)
+    {
+        if (!values.TryGetValue("cli_name", out var name) || name.Length == 0)
+        {
+            continue;
+        }
+
+        var project = $"src/{name}/{name}.csproj";
+        var projectPath = Path.Combine(repoDir, project);
+        if (!File.Exists(projectPath))
+        {
+            continue;
+        }
+
+        if (LoadProject(projectPath, project, findings) is not { } cli)
+        {
+            continue;
+        }
+
+        if (!IsAotCompatible(cli, projectPath, repoDir))
+        {
+            findings.Add($"{project} must set <IsAotCompatible>true</IsAotCompatible>.");
+        }
+
+        var elements = cli.Descendants().ToList();
+        var import = elements.FindIndex(static e => e.Name.LocalName == "Import"
+            && ((string?)e.Attribute("Project") ?? string.Empty).Replace('\\', '/').EndsWith("foundations/dotnet/Common.Cli.props", StringComparison.OrdinalIgnoreCase));
+        var distribution = elements.FindIndex(static e => e.Name.LocalName == "CliDistribution");
+        if (import < 0)
+        {
+            findings.Add($"{project} must import $(RepoRoot)paket-files/build/rtkelly-labs/foundations/dotnet/Common.Cli.props.");
+        }
+        else if (distribution < 0 || distribution > import)
+        {
+            findings.Add($"{project} must set <CliDistribution> (aot, r2r or none) before it imports Common.Cli.props.");
+        }
+
+        CheckReferencesAotCompatible(repoDir, projectPath, project, findings);
+
+        var tests = $"tests/{name}.Tests/{name}.Tests.csproj";
+        var testsPath = Path.Combine(repoDir, tests);
+        if (File.Exists(testsPath) && LoadProject(testsPath, tests, findings) is { } testProject
+            && !testProject.Descendants().Any(static e => e.Name.LocalName == "JsonSerializerIsReflectionEnabledByDefault"
+                && string.Equals(e.Value.Trim(), "false", StringComparison.OrdinalIgnoreCase)))
+        {
+            findings.Add($"{tests} must set <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>, so an in-memory test fails like the binary.");
+        }
+
+        if (Directory.Exists(workflowsDir) && !nativeWorkflows.Any(text => text.Contains(project, StringComparison.OrdinalIgnoreCase)))
+        {
+            findings.Add($"{source}: no workflow calls dotnet-cli-native.yml for {project}. Restore the template's .github/workflows/cli-<command>.yml.");
+        }
+    }
+}
+
+static void CheckReferencesAotCompatible(string repoDir, string cliPath, string cliRelative, List<string> findings)
+{
+    var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { Path.GetFullPath(cliPath) };
+    var queue = new Queue<(string Path, string Via)>();
+    queue.Enqueue((Path.GetFullPath(cliPath), cliRelative));
+    while (queue.Count > 0)
+    {
+        var (path, via) = queue.Dequeue();
+        if (LoadProject(path, Relative(repoDir, path), findings) is not { } doc)
+        {
+            continue;
+        }
+
+        foreach (var reference in doc.Descendants().Where(static e => e.Name.LocalName == "ProjectReference"))
+        {
+            // An analyzer or source generator reference ships no code into the CLI.
+            if (string.Equals((string?)reference.Attribute("OutputItemType"), "Analyzer", StringComparison.OrdinalIgnoreCase)
+                || string.Equals((string?)reference.Attribute("ReferenceOutputAssembly"), "false", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var include = ((string?)reference.Attribute("Include") ?? string.Empty).Replace('\\', '/');
+            if (include.Length == 0 || include.Contains("$(", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var target = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(path)!, include));
+            if (!visited.Add(target))
+            {
+                continue;
+            }
+
+            var relative = Relative(repoDir, target);
+            if (!File.Exists(target))
+            {
+                findings.Add($"{Relative(repoDir, path)} references {include}, which does not exist.");
+                continue;
+            }
+
+            if (LoadProject(target, relative, findings) is not { } referenced || IsExemptFromAot(referenced, relative))
+            {
+                continue;
+            }
+
+            if (!IsAotCompatible(referenced, target, repoDir))
+            {
+                findings.Add($"{relative} must set <IsAotCompatible>true</IsAotCompatible>: the native CLI {cliRelative} references it (via {Relative(repoDir, path)}).");
+            }
+
+            queue.Enqueue((target, relative));
+        }
+    }
+
+    static string Relative(string root, string path) => Path.GetRelativePath(root, path).Replace('\\', '/');
+}
+
+static XDocument? LoadProject(string path, string relative, List<string> findings)
+{
+    try
+    {
+        return XDocument.Load(path);
+    }
+    catch (XmlException ex)
+    {
+        findings.Add($"Invalid {relative}: {ex.Message}");
+        return null;
+    }
+}
+
+// Test projects run on the JIT; netstandard projects cannot set IsAotCompatible.
+static bool IsExemptFromAot(XDocument project, string relative)
+{
+    var name = Path.GetFileNameWithoutExtension(relative);
+    if (relative.StartsWith("tests/", StringComparison.OrdinalIgnoreCase)
+        || name.EndsWith(".Tests", StringComparison.OrdinalIgnoreCase)
+        || name.EndsWith(".Specs", StringComparison.OrdinalIgnoreCase)
+        || project.Descendants().Any(static e => e.Name.LocalName == "IsTestProject" && string.Equals(e.Value.Trim(), "true", StringComparison.OrdinalIgnoreCase)))
+    {
+        return true;
+    }
+
+    var frameworks = project.Descendants()
+        .Where(static e => e.Name.LocalName is "TargetFramework" or "TargetFrameworks")
+        .Select(static e => e.Value)
+        .ToList();
+    return frameworks.Count > 0 && frameworks.All(static f => f.Contains("netstandard", StringComparison.OrdinalIgnoreCase));
+}
+
+// Set in the project, or in a Directory.Build.props between it and the repository root.
+static bool IsAotCompatible(XDocument project, string projectPath, string repoDir)
+{
+    static bool Sets(XDocument doc) => doc.Descendants().Any(static e => e.Name.LocalName == "IsAotCompatible"
+        && string.Equals(e.Value.Trim(), "true", StringComparison.OrdinalIgnoreCase));
+
+    if (Sets(project))
+    {
+        return true;
+    }
+
+    var root = Path.GetFullPath(repoDir).TrimEnd(Path.DirectorySeparatorChar);
+    for (var dir = Path.GetDirectoryName(Path.GetFullPath(projectPath)); dir is not null && dir.Length >= root.Length; dir = Path.GetDirectoryName(dir))
+    {
+        var props = Path.Combine(dir, "Directory.Build.props");
+        if (File.Exists(props))
+        {
+            try
+            {
+                if (Sets(XDocument.Load(props)))
+                {
+                    return true;
+                }
+            }
+            catch (XmlException)
+            {
+                // Reported elsewhere if it matters; an unreadable props file sets nothing here.
+            }
+        }
+    }
+
+    return false;
 }
 
 static bool TryParseVersion(string text, out Version version)

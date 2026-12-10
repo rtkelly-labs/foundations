@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Unit tests run in memory. CliSpecs run in memory by default and against the executable named by CLI_EXECUTABLE
+       when it is set, such as the native binary; everything else skips then. -->
+  <PropertyGroup>
+    <!-- The switch lands in the runtimeconfig of the process that runs, here the test host, so a call that skips the
+         source-generated context throws in memory as it does in the binary. -->
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\[[ cli_name ]]\[[ cli_name ]].csproj" />
+  </ItemGroup>
+</Project>

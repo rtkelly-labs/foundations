@@ -8,8 +8,9 @@
 _min_copier_version: "9.19.1"
 _subdirectory: "templates/[[ template ]]"
 _answers_file: >-
-  .copier/[[ template ]][% if template == 'dotnet-library' %]-[[ library_name ]][% elif template == 'ts-project'
-  and ts_dir not in ['', '.'] %]-[[ ts_dir | replace('/', '-') ]][% endif %].yml
+  .copier/[[ template ]][% if template == 'dotnet-library' %]-[[ library_name ]][% elif template == 'dotnet-cli'
+  %]-[[ cli_name ]][% elif template == 'ts-project' and ts_dir not in ['', '.'] %]-[[ ts_dir | replace('/', '-')
+  ]][% endif %].yml
 # A later template takes the shared answers (name, owner, pin, TypeScript folder) from an earlier one's answers file:
 # `--data-file .copier/repo.yml -d template=<template>`. Not _external_data: Copier 9.19 refuses those paths while
 # it renders an update in a temporary folder, and it renders the defaults of skipped questions there too.
@@ -44,7 +45,20 @@ _message_after_copy: |
   or to the repo template's ci_test_projects answer and run: uvx copier update -a .copier/repo.yml
   [% if dotnet_archetype == 'cli' %]
   A cli project needs the CLI packages: answer solution_cli_packages=true in .copier/dotnet-solution.yml.
-  [% endif %][% endif %]
+  For a CLI that ships native binaries, with specs against the binary and parity, use the dotnet-cli template.
+  [% endif %][% endif %][% if template == 'dotnet-cli' %]
+  Add the CLI packages and shared CLI files to Paket, the projects to the solution, and the tests to CI
+  (check-conformance.cs fails until all three are done). Commit this run first, then:
+
+    uvx copier update --defaults -a .copier/dotnet-solution.yml -d solution_cli_packages=true
+    dotnet tool restore && dotnet paket install
+    dotnet sln add -s src src/[[ cli_name ]]/[[ cli_name ]].csproj
+    dotnet sln add -s tests tests/[[ cli_name ]].Tests/[[ cli_name ]].Tests.csproj
+
+  Then add tests/[[ cli_name ]].Tests/[[ cli_name ]].Tests.csproj to the shards in .github/workflows/ci.yml,
+  or to the repo template's ci_test_projects answer and run: uvx copier update -a .copier/repo.yml
+  .github/workflows/cli-[[ cli_command ]].yml builds the native binaries; require its cli-[[ cli_command ]] check.
+  [% endif %]
   Update what this run added with: uvx copier update -a [[ _copier_conf.answers_file ]]
 
 # Questions every template shares live here, before the include, so they are asked first and named once. Keys must be
@@ -57,6 +71,7 @@ template:
     Repository root (CI workflow, editor and lint config): repo
     .NET solution (.slnx, Paket, SDK pin, shared build settings): dotnet-solution
     .NET project (library, CLI or source generator, with its tests): dotnet-library
+    .NET CLI (native binaries per runtime identifier, tests against the binary, parity cases): dotnet-cli
     TypeScript project (Vite SPA, Next static app or library): ts-project
   default: repo
   # A repository generated before the catalogue keeps everything in .copier-answers.yml. Updating it as one template
@@ -110,7 +125,7 @@ foundations_sha:
   type: str
   help: Full 40-character commit SHA of rtkelly-labs/foundations to pin. Every .copier/*.yml records it; keep them equal.
   when: "[[ template != 'dotnet-library' ]]"
-  default: "7e47675b0182ccf61da09ba5ac69b3878715a3e1"
+  default: "c225faf22f6b4628650247f191a3d0263fb8cf59"
   validator: "[% if foundations_sha | length != 40 %]Provide a full 40-character commit SHA.[% endif %]"
 ---
 !include templates/*/questions.yml

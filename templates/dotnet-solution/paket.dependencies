@@ -26,9 +26,11 @@ group Build
   github rtkelly-labs/foundations:[[ foundations_sha ]] dotnet/Common.props github
 [% if is_packable %]  github rtkelly-labs/foundations:[[ foundations_sha ]] dotnet/Common.Pack.props github
 [% endif %]  github rtkelly-labs/foundations:[[ foundations_sha ]] dotnet/Common.Tests.props github
+  github rtkelly-labs/foundations:[[ foundations_sha ]] dotnet/Common.Cli.props github
   github rtkelly-labs/foundations:[[ foundations_sha ]] dotnet/Common.targets github
   github rtkelly-labs/foundations:[[ foundations_sha ]] dotnet/BannedSymbols.txt github
   github rtkelly-labs/foundations:[[ foundations_sha ]] dotnet/base-packages.json github
+  github rtkelly-labs/foundations:[[ foundations_sha ]] dotnet/scripts/cli-matrix.cs github
   github rtkelly-labs/foundations:[[ foundations_sha ]] dotnet/scripts/coverage-floor.cs github
   github rtkelly-labs/foundations:[[ foundations_sha ]] dotnet/scripts/require-jobs-succeeded.cs github
   github rtkelly-labs/foundations:[[ foundations_sha ]] dotnet/scripts/check-conformance.cs github

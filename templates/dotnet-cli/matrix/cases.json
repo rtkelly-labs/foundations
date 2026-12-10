@@ -1,0 +1,10 @@
+{
+  "clearEnv": ["CI", "NO_COLOR", "FORCE_COLOR", "TERM", "COLUMNS"],
+  "cases": [
+    { "id": "startup/version", "args": ["--version"], "bench": "startup" },
+    { "id": "help/root", "args": ["--help"] },
+    { "id": "info/json", "args": ["info", "--json"], "bench": "startup" },
+    { "id": "info/table", "args": ["info"] },
+    { "id": "error/unknown-command", "args": ["no-such-command"] }
+  ]
+}

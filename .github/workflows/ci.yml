@@ -312,7 +312,7 @@ jobs:
     env:
       DOTNET_NOLOGO: "true"
       DOTNET_CLI_TELEMETRY_OPTOUT: "true"
-      SHA: 7e47675b0182ccf61da09ba5ac69b3878715a3e1
+      SHA: c225faf22f6b4628650247f191a3d0263fb8cf59
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -434,7 +434,7 @@ jobs:
   template-builds:
     name: template-builds (${{ matrix.name }})
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: ${{ matrix.timeout || 15 }}
     permissions:
       contents: read
     strategy:
@@ -442,7 +442,10 @@ jobs:
       matrix:
         include:
           - { name: dotnet, stack: dotnet, libraries: SampleApp, dotnet_archetype: library }
+          # dotnet-library's cli archetype, kept for repositories that use it.
           - { name: dotnet-cli, stack: dotnet, libraries: SampleApp, dotnet_archetype: cli }
+          # repo + dotnet-solution + dotnet-cli, through to a native binary, its specs and parity.
+          - { name: dotnet-cli-template, stack: dotnet, cli_template: true, timeout: 30 }
           # repo + dotnet-solution + two dotnet-library instances in one repository.
           - { name: monorepo, stack: dotnet, libraries: SampleApp SampleApp.Core, dotnet_archetype: library }
           - { name: vite-ui, stack: ts-ui, archetype: vite-ui, design_system: "true" }
@@ -452,7 +455,7 @@ jobs:
     env:
       DOTNET_NOLOGO: "true"
       DOTNET_CLI_TELEMETRY_OPTOUT: "true"
-      SHA: 7e47675b0182ccf61da09ba5ac69b3878715a3e1
+      SHA: c225faf22f6b4628650247f191a3d0263fb8cf59
       STACK: ${{ matrix.stack }}
       ARCHETYPE: ${{ matrix.archetype || 'vite-ui' }}
       DESIGN_SYSTEM: ${{ matrix.design_system || 'true' }}
@@ -476,6 +479,7 @@ jobs:
       - name: Install Copier
         run: python3 -m pip install --user copier==9.19.1
       - name: Compose the repository from the catalogue
+        if: ${{ !matrix.cli_template }}
         run: |
           set -euo pipefail
           out="${RUNNER_TEMP}/starter"
@@ -503,7 +507,7 @@ jobs:
           fi
           ls "${out}/.copier"
       - name: Restore, build, test and format-check the .NET projects
-        if: matrix.stack == 'dotnet'
+        if: matrix.stack == 'dotnet' && !matrix.cli_template
         working-directory: ${{ runner.temp }}/starter
         run: |
           set -euo pipefail
@@ -541,10 +545,170 @@ jobs:
           pnpm run test
           pnpm run build
       - name: Verify conformance
+        if: ${{ !matrix.cli_template }}
         run: |
           set -euo pipefail
           dotnet run dotnet/scripts/check-conformance.cs -- --repo "${RUNNER_TEMP}/starter" --require-answers \
             --expected-sha "${SHA}" --base-packages dotnet/base-packages.json
+      # dotnet-cli: the steps below follow its after-copy message, so the message and this job cannot drift apart.
+      # A dotted name proves the command default (sampleapp-cli) and that the CLI starts with no shard of its own.
+      - name: Compose repo, dotnet-solution and dotnet-cli
+        if: matrix.cli_template
+        run: |
+          set -euo pipefail
+          out="${RUNNER_TEMP}/starter"
+          copy() { ~/.local/bin/copier copy --quiet --defaults --vcs-ref HEAD "$@" "${GITHUB_WORKSPACE}" "${out}"; }
+          copy -d template=repo -d project_name=SampleApp -d stack=dotnet -d foundations_sha="${SHA}"
+          copy --data-file "${out}/.copier/repo.yml" -d template=dotnet-solution
+          copy --data-file "${out}/.copier/dotnet-solution.yml" -d template=dotnet-cli -d cli_name=SampleApp.Cli
+          ls "${out}/.copier"
+          test -f "${out}/.github/workflows/cli-sampleapp-cli.yml" -a -f "${out}/matrix/cases.json"
+      - name: Conformance fails until the after-copy edits are made
+        if: matrix.cli_template
+        run: |
+          set -euo pipefail
+          set +e
+          dotnet run dotnet/scripts/check-conformance.cs -- --repo "${RUNNER_TEMP}/starter" --require-answers \
+            --expected-sha "${SHA}" --base-packages dotnet/base-packages.json > "${RUNNER_TEMP}/before.log" 2>&1
+          code=$?
+          set -e
+          cat "${RUNNER_TEMP}/before.log"
+          [ "${code}" -eq 1 ] || { echo "::error::Expected exit 1 before the edits, got ${code}."; exit 1; }
+          for finding in 'src/SampleApp.Cli/SampleApp.Cli.csproj is not in the solution' \
+            "missing required base package 'DotMake.CommandLine'" \
+            'tests/SampleApp.Cli.Tests/SampleApp.Cli.Tests.csproj is not in any dotnet-ci.yml test shard'; do
+            grep -qF "${finding}" "${RUNNER_TEMP}/before.log" || { echo "::error::No finding: ${finding}"; exit 1; }
+          done
+      - name: Follow the after-copy message
+        if: matrix.cli_template
+        working-directory: ${{ runner.temp }}/starter
+        run: |
+          set -euo pipefail
+          commit() { git add -A && git -c user.name=ci -c user.email=ci@example.invalid commit -qm "$1"; }
+          git init -q && commit starter
+          ~/.local/bin/copier update --quiet --defaults --vcs-ref HEAD -a .copier/dotnet-solution.yml -d solution_cli_packages=true
+          dotnet tool restore
+          dotnet paket config add-token github "${PAKET_GITHUB_TOKEN}"
+          dotnet paket install
+          dotnet sln add -s src src/SampleApp.Cli/SampleApp.Cli.csproj
+          dotnet sln add -s tests tests/SampleApp.Cli.Tests/SampleApp.Cli.Tests.csproj
+          commit edits
+          ~/.local/bin/copier update --quiet --defaults --vcs-ref HEAD -a .copier/repo.yml \
+            -d ci_test_projects=tests/SampleApp.Cli.Tests/SampleApp.Cli.Tests.csproj
+      - name: Build, test in memory and format-check the CLI
+        if: matrix.cli_template
+        working-directory: ${{ runner.temp }}/starter
+        run: |
+          set -euo pipefail
+          dotnet build SampleApp.slnx -c Release
+          for dll in src/SampleApp.Cli/bin/Release/net11.0/sampleapp-cli.dll tests/SampleApp.Cli.Tests/bin/Release/net11.0/SampleApp.Cli.Tests.dll; do
+            [ -f "${dll}" ] || { echo "::error::${dll} was not built."; exit 1; }
+          done
+          dotnet test --solution SampleApp.slnx -c Release --no-build
+          dotnet format SampleApp.slnx --verify-no-changes
+      - name: Conformance passes once the edits are made
+        if: matrix.cli_template
+        run: |
+          set -euo pipefail
+          dotnet run dotnet/scripts/check-conformance.cs -- --repo "${RUNNER_TEMP}/starter" --require-answers \
+            --expected-sha "${SHA}" --base-packages dotnet/base-packages.json
+      # Each variant breaks one rule in a copy and must fail with exit 1 and that rule's finding: a CLI without
+      # IsAotCompatible, a CLI without the Common.Cli.props import, and a library two references away without
+      # IsAotCompatible. A netstandard generator and a test project in the same graph are exempt.
+      - name: Conformance fails a CLI that is not AOT-safe
+        if: matrix.cli_template
+        run: |
+          set -euo pipefail
+          starter="${RUNNER_TEMP}/starter"
+          csproj=src/SampleApp.Cli/SampleApp.Cli.csproj
+          variant() {
+            local dir="${RUNNER_TEMP}/variant-$1"
+            cp -R "${starter}" "${dir}"
+            echo "${dir}"
+          }
+          expect() {
+            local dir="$1" finding="$2" code
+            set +e
+            dotnet run dotnet/scripts/check-conformance.cs -- --repo "${dir}" --base-packages dotnet/base-packages.json > "${dir}.log" 2>&1
+            code=$?
+            set -e
+            cat "${dir}.log"
+            [ "${code}" -eq 1 ] || { echo "::error::$(basename "${dir}"): expected exit 1, got ${code}."; exit 1; }
+            grep -qF "${finding}" "${dir}.log" || { echo "::error::$(basename "${dir}"): no finding: ${finding}"; exit 1; }
+          }
+          dir="$(variant no-aot)"
+          sed -i '/<IsAotCompatible>true<\/IsAotCompatible>/d' "${dir}/${csproj}"
+          expect "${dir}" "${csproj} must set <IsAotCompatible>true</IsAotCompatible>."
+          dir="$(variant no-import)"
+          sed -i '/Common.Cli.props/d' "${dir}/${csproj}"
+          expect "${dir}" "${csproj} must import"
+          dir="$(variant transitive)"
+          lib() {
+            mkdir -p "${dir}/src/$1"
+            printf '<Project Sdk="Microsoft.NET.Sdk">\n  <PropertyGroup>\n%b  </PropertyGroup>\n  <ItemGroup>\n%b  </ItemGroup>\n</Project>\n' \
+              "$2" "$3" > "${dir}/src/$1/$1.csproj"
+          }
+          lib SampleApp.Core '    <IsAotCompatible>true</IsAotCompatible>\n' '    <ProjectReference Include="..\SampleApp.Data\SampleApp.Data.csproj" />\n'
+          lib SampleApp.Data '' ''
+          lib SampleApp.Gen '    <TargetFramework>netstandard2.0</TargetFramework>\n' ''
+          sed -i 's#<ItemGroup>#<ItemGroup>\n    <ProjectReference Include="..\\SampleApp.Core\\SampleApp.Core.csproj" />\n    <ProjectReference Include="..\\SampleApp.Gen\\SampleApp.Gen.csproj" />\n    <ProjectReference Include="..\\..\\tests\\SampleApp.Cli.Tests\\SampleApp.Cli.Tests.csproj" />#' \
+            "${dir}/${csproj}"
+          cat "${dir}/${csproj}" "${dir}/src/SampleApp.Core/SampleApp.Core.csproj"
+          expect "${dir}" "src/SampleApp.Data/SampleApp.Data.csproj must set <IsAotCompatible>true</IsAotCompatible>: the native CLI ${csproj} references it (via src/SampleApp.Core/SampleApp.Core.csproj)."
+          if grep -E 'SampleApp\.(Gen|Core|Cli\.Tests)/[^ ]+ must set' "${dir}.log"; then
+            echo "::error::An exempt or AOT-compatible project was reported."
+            exit 1
+          fi
+      - name: Install the native toolchain
+        if: matrix.cli_template
+        run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev
+      - name: Publish the JIT oracle and native AOT for linux-x64 with zero trim or AOT warnings
+        if: matrix.cli_template
+        working-directory: ${{ runner.temp }}/starter
+        run: |
+          set -euo pipefail
+          out="${RUNNER_TEMP}/matrix"
+          dotnet run paket-files/build/rtkelly-labs/foundations/dotnet/scripts/cli-matrix.cs -- publish \
+            --project src/SampleApp.Cli/SampleApp.Cli.csproj --rid linux-x64 --out "${out}" --flavours jit,aot 2>&1 | tee "${RUNNER_TEMP}/publish.log"
+          if grep -E '\bIL[0-9]{4}\b' "${RUNNER_TEMP}/publish.log"; then
+            echo "::error::The publish reported trim or AOT diagnostics."
+            exit 1
+          fi
+          file "${out}/aot/sampleapp-cli" | grep -q ELF || { echo "::error::sampleapp-cli is not a native executable."; exit 1; }
+          "${out}/aot/sampleapp-cli" info --json | jq -e '.name == "sampleapp-cli"'
+      - name: The specs pass against the native binary and reject an echo stand-in
+        if: matrix.cli_template
+        working-directory: ${{ runner.temp }}/starter
+        env:
+          SPECS: tests/SampleApp.Cli.Tests/SampleApp.Cli.Tests.csproj
+        run: |
+          set -euo pipefail
+          CLI_EXECUTABLE="${RUNNER_TEMP}/matrix/aot/sampleapp-cli" dotnet test --project "${SPECS}" -c Release --no-build
+          results="${RUNNER_TEMP}/echo-results"
+          set +e
+          CLI_EXECUTABLE=/bin/echo dotnet test --project "${SPECS}" -c Release --no-build --report-trx --results-directory "${results}"
+          set -e
+          counters="$(grep -ho '<Counters [^>]*>' "${results}"/*.trx)"
+          passed="$(grep -o ' passed="[0-9]*"' <<< "${counters}" | tr -dc '0-9')"
+          failed="$(grep -o ' failed="[0-9]*"' <<< "${counters}" | tr -dc '0-9')"
+          echo "Against /bin/echo: ${passed} passed, ${failed} failed."
+          if [ "${passed}" -ne 0 ] || [ "${failed}" -eq 0 ]; then
+            echo "::error::A test passed against /bin/echo, or none ran."
+            exit 1
+          fi
+      - name: Parity holds between the native binary and the JIT build
+        if: matrix.cli_template
+        working-directory: ${{ runner.temp }}/starter
+        run: |
+          set -euo pipefail
+          dotnet run paket-files/build/rtkelly-labs/foundations/dotnet/scripts/cli-matrix.cs -- parity --cases matrix/cases.json \
+            --oracle "${RUNNER_TEMP}/matrix/jit/sampleapp-cli" --candidate "aot=${RUNNER_TEMP}/matrix/aot/sampleapp-cli"
+      - name: actionlint over the generated native workflow
+        if: matrix.cli_template
+        run: |
+          set -euo pipefail
+          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
+          "$(go env GOPATH)/bin/actionlint" "${RUNNER_TEMP}/starter/.github/workflows/cli-sampleapp-cli.yml"
 
   # Squash merges take the pull request title as the commit subject, so it follows Conventional Commits.
   pr-title:
