@@ -1,7 +1,7 @@
-using [[ project_name ]];
+using [[ library_name ]];
 using Xunit;
 
-namespace [[ project_name ]].Tests;
+namespace [[ library_name ]].Tests;
 
 public sealed class GreeterTests
 {

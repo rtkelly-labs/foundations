@@ -53,7 +53,7 @@ jobs:
     uses: rtkelly-labs/foundations/.github/workflows/dotnet-ci.yml@[[ foundations_sha ]]
     with:
       solution: [[ project_name ]].slnx
-      shards: '[{"shard": "core", "projects": "tests/[[ project_name ]].Tests/[[ project_name ]].Tests.csproj"}]'
+      shards: '[{"shard": "core", "projects": "[[ ci_test_projects ]]"}]'
       test-args: --coverlet-include [[ '[' + project_name + '*]*' ]]
 [% endif %][% if stack in ['ts-ui', 'fullstack'] %]
   ts:

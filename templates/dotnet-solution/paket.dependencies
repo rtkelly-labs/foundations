@@ -8,7 +8,7 @@ framework: net11.0
 
 // Analyzers: a new rule is a build error (warnings are errors), so upgrades are deliberate.
 nuget Microsoft.CodeAnalysis.BannedApiAnalyzers = 5.6.0
-[% if dotnet_archetype == 'cli' %]
+[% if solution_cli_packages %]
 // CLI framework
 nuget DotMake.CommandLine = 3.7.0
 nuget Spectre.Console = 0.57.2

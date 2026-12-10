@@ -7,6 +7,9 @@
 //
 // Verifies that a consuming repository remains aligned with its declared Copier answers, pinned foundations commit,
 // required Paket tooling (.NET), base-packages.json policy, solution format (.slnx), shared imports, and TS UI baseline.
+//
+// Answers come from .copier/*.yml, one file per applied template (repo, dotnet-solution, dotnet-library-<name>,
+// ts-project[-<dir>]), and from the single template's .copier-answers.yml in repositories not yet migrated.
 
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -54,46 +57,58 @@ if (!Directory.Exists(repoDir))
 
 var findings = new List<string>();
 var notes = new List<string>();
-var answersPath = Path.Combine(repoDir, ".copier-answers.yml");
-var answers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-
-if (File.Exists(answersPath))
+// Each answers file, with its path relative to the repository. The single template's file comes first.
+var answerFiles = new List<(string Source, Dictionary<string, string> Values)>();
+var legacyAnswersPath = Path.Combine(repoDir, ".copier-answers.yml");
+if (File.Exists(legacyAnswersPath))
 {
-    foreach (var rawLine in File.ReadAllLines(answersPath))
+    answerFiles.Add((".copier-answers.yml", ReadAnswers(legacyAnswersPath)));
+}
+
+var answersDir = Path.Combine(repoDir, ".copier");
+if (Directory.Exists(answersDir))
+{
+    foreach (var file in Directory.EnumerateFiles(answersDir, "*.yml").Order(StringComparer.Ordinal))
     {
-        var line = rawLine.Trim();
-        if (line.Length == 0 || line.StartsWith('#'))
-        {
-            continue;
-        }
-
-        var colon = line.IndexOf(':', StringComparison.Ordinal);
-        if (colon <= 0)
-        {
-            continue;
-        }
-
-        var key = line[..colon].Trim();
-        var value = line[(colon + 1)..].Trim().Trim('\'', '"');
-        answers[key] = value;
+        answerFiles.Add(($".copier/{Path.GetFileName(file)}", ReadAnswers(file)));
     }
 }
-else if (requireAnswers)
+
+if (answerFiles.Count == 0 && requireAnswers)
 {
-    findings.Add("Missing .copier-answers.yml at repository root.");
+    findings.Add("No Copier answers found: expected .copier/<template>.yml files (or .copier-answers.yml).");
 }
+
+// Repository-wide answers: the repo template's, else the single template's, else any file that sets the key.
+var answers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+foreach (var (_, values) in answerFiles
+    .OrderBy(static f => TemplateOf(f) == "repo" ? 0 : f.Source == ".copier-answers.yml" ? 1 : 2))
+{
+    foreach (var (key, value) in values)
+    {
+        answers.TryAdd(key, value);
+    }
+}
+
+var libraries = answerFiles.Where(static f => TemplateOf(f) == "dotnet-library").ToList();
+var tsProjects = answerFiles.Where(static f => TemplateOf(f) == "ts-project").ToList();
 
 var hasDotnetFiles = File.Exists(Path.Combine(repoDir, "Directory.Build.props"))
     || File.Exists(Path.Combine(repoDir, "global.json"))
     || Directory.EnumerateFiles(repoDir, "*.slnx", SearchOption.TopDirectoryOnly).Any()
     || Directory.EnumerateFiles(repoDir, "*.sln", SearchOption.TopDirectoryOnly).Any();
 
-var tsDirRelative = explicitTsDir
-    ?? (answers.TryGetValue("ts_dir", out var configuredTsDir) && configuredTsDir.Length > 0 ? configuredTsDir : null)
-    ?? (File.Exists(Path.Combine(repoDir, "frontend", "package.json")) ? "frontend" : ".");
+// Every TypeScript project: one per ts-project answers file, else the declared or detected folder.
+List<string> tsDirs = explicitTsDir is not null
+    ? [explicitTsDir]
+    : tsProjects.Count > 0
+        ? [.. tsProjects.Select(static f => f.Values.TryGetValue("ts_dir", out var d) && d.Length > 0 ? d : ".").Distinct()]
+        : [
+            (answers.TryGetValue("ts_dir", out var configuredTsDir) && configuredTsDir.Length > 0 ? configuredTsDir : null)
+            ?? (File.Exists(Path.Combine(repoDir, "frontend", "package.json")) ? "frontend" : "."),
+        ];
 
-var tsDirFull = Path.GetFullPath(Path.Combine(repoDir, tsDirRelative));
-var hasTsFiles = File.Exists(Path.Combine(tsDirFull, "tsconfig.json"));
+var hasTsFiles = tsDirs.Any(d => File.Exists(Path.Combine(repoDir, d, "tsconfig.json")));
 
 var stack = explicitStack
     ?? (answers.TryGetValue("stack", out var declaredStack) && declaredStack.Length > 0 ? declaredStack : null)
@@ -101,7 +116,7 @@ var stack = explicitStack
 
 if (stack == "unknown")
 {
-    findings.Add("Could not detect stack (.NET or TypeScript). Pass --stack or add .copier-answers.yml.");
+    findings.Add("Could not detect stack (.NET or TypeScript). Pass --stack or apply the repo template (.copier/repo.yml).");
 }
 
 var checkDotnet = stack is "dotnet" or "fullstack";
@@ -109,27 +124,47 @@ var checkTs = stack is "ts-ui" or "fullstack";
 
 var observedShas = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
-if (answers.TryGetValue("foundations_sha", out var answersSha) && answersSha.Length > 0)
+// Every answers file that records the pin must agree with every other pin.
+foreach (var (source, values) in answerFiles)
 {
+    if (!values.TryGetValue("foundations_sha", out var answersSha) || answersSha.Length == 0)
+    {
+        continue;
+    }
+
     if (!IsFullSha(answersSha))
     {
-        findings.Add($".copier-answers.yml foundations_sha '{answersSha}' is not a 40-character commit SHA.");
+        findings.Add($"{source} foundations_sha '{answersSha}' is not a 40-character commit SHA.");
     }
     else
     {
-        observedShas[".copier-answers.yml"] = answersSha;
+        observedShas[source] = answersSha;
     }
 }
 
 if (checkDotnet)
 {
     var basePackagesPath = ResolveBasePackagesPath(repoDir, explicitBasePackages);
-    CheckDotnetConformance(repoDir, answers, basePackagesPath, findings, notes, observedShas);
+    // Package scopes in base-packages.json (cli, ...) follow the shapes of the projects the repository declares.
+    var archetypes = answerFiles
+        .Where(static f => TemplateOf(f) is "dotnet-library" or "single")
+        .Select(static f => f.Values.TryGetValue("dotnet_archetype", out var a) && a.Length > 0 ? a : "library")
+        .ToHashSet(StringComparer.OrdinalIgnoreCase);
+    if (archetypes.Count == 0)
+    {
+        archetypes.Add("library");
+    }
+
+    CheckDotnetConformance(repoDir, answers, archetypes, basePackagesPath, findings, notes, observedShas);
+    CheckLibraries(repoDir, libraries, findings);
 }
 
 if (checkTs)
 {
-    CheckTsConformance(repoDir, tsDirFull, tsDirRelative, findings, observedShas);
+    foreach (var tsDir in tsDirs)
+    {
+        CheckTsConformance(repoDir, Path.GetFullPath(Path.Combine(repoDir, tsDir)), tsDir, findings, observedShas);
+    }
 }
 
 CheckWorkflowPins(repoDir, findings, observedShas);
@@ -202,6 +237,7 @@ static string? ResolveBasePackagesPath(string repoDir, string? explicitPath)
 static void CheckDotnetConformance(
     string repoDir,
     Dictionary<string, string> answers,
+    HashSet<string> archetypes,
     string? basePackagesPath,
     List<string> findings,
     List<string> notes,
@@ -240,7 +276,7 @@ static void CheckDotnetConformance(
 
         if (basePackagesPath is not null)
         {
-            CheckPaketBasePackages(depsText, basePackagesPath, answers, findings, notes);
+            CheckPaketBasePackages(depsText, basePackagesPath, archetypes, findings, notes);
         }
     }
 
@@ -351,7 +387,7 @@ static void CheckDotnetConformance(
 static void CheckPaketBasePackages(
     string depsText,
     string basePackagesPath,
-    Dictionary<string, string> answers,
+    HashSet<string> archetypes,
     List<string> findings,
     List<string> notes)
 {
@@ -421,8 +457,6 @@ static void CheckPaketBasePackages(
         }
     }
 
-    var archetype = answers.TryGetValue("dotnet_archetype", out var a) && a.Length > 0 ? a : "library";
-
     if (root.TryGetProperty("packages", out var basePackages))
     {
         foreach (var pkg in basePackages.EnumerateArray())
@@ -433,7 +467,7 @@ static void CheckPaketBasePackages(
             var scope = pkg.TryGetProperty("scope", out var s) ? s.GetString() ?? "all" : "all";
 
             var applies = string.Equals(scope, "all", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(scope, archetype, StringComparison.OrdinalIgnoreCase);
+                || archetypes.Contains(scope);
 
             if (!applies && !packages.ContainsKey(id))
             {
@@ -485,6 +519,91 @@ static void CheckPaketBasePackages(
                 var missing = ids.Except(present, StringComparer.OrdinalIgnoreCase);
                 findings.Add($"paket.dependencies declares {string.Join(", ", present)} without coupled package(s): {string.Join(", ", missing)}.");
             }
+        }
+    }
+}
+
+static Dictionary<string, string> ReadAnswers(string path)
+{
+    // Copier writes answers as flat `key: value` lines; nothing here needs a YAML parser.
+    var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+    foreach (var rawLine in File.ReadAllLines(path))
+    {
+        var line = rawLine.Trim();
+        if (line.Length == 0 || line.StartsWith('#'))
+        {
+            continue;
+        }
+
+        var colon = line.IndexOf(':', StringComparison.Ordinal);
+        if (colon <= 0)
+        {
+            continue;
+        }
+
+        values[line[..colon].Trim()] = line[(colon + 1)..].Trim().Trim('\'', '"');
+    }
+
+    return values;
+}
+
+static string TemplateOf((string Source, Dictionary<string, string> Values) file) =>
+    file.Values.TryGetValue("template", out var t) && t.Length > 0 ? t
+        : file.Source == ".copier-answers.yml" ? "single"
+        : "unknown";
+
+// A template cannot edit files another owns, so each dotnet-library instance asks for two edits after copy: its
+// projects in the .slnx, and its tests in the CI workflow. These rules fail until both are made.
+static void CheckLibraries(
+    string repoDir, List<(string Source, Dictionary<string, string> Values)> libraries, List<string> findings)
+{
+    if (libraries.Count == 0)
+    {
+        return;
+    }
+
+    var solutionText = string.Join(
+        "\n",
+        Directory.EnumerateFiles(repoDir, "*.slnx", SearchOption.TopDirectoryOnly).Select(File.ReadAllText))
+        .Replace('\\', '/');
+
+    var workflowsDir = Path.Combine(repoDir, ".github", "workflows");
+    List<string> dotnetWorkflows = Directory.Exists(workflowsDir)
+        ? [.. Directory.EnumerateFiles(workflowsDir, "*.yml")
+            .Select(File.ReadAllText)
+            .Where(static text => text.Contains("foundations/.github/workflows/dotnet-ci.yml@", StringComparison.Ordinal))]
+        : [];
+
+    foreach (var (source, values) in libraries)
+    {
+        if (!values.TryGetValue("library_name", out var name) || name.Length == 0)
+        {
+            findings.Add($"{source} does not record library_name.");
+            continue;
+        }
+
+        var project = $"src/{name}/{name}.csproj";
+        var tests = $"tests/{name}.Tests/{name}.Tests.csproj";
+        if (!File.Exists(Path.Combine(repoDir, project)))
+        {
+            findings.Add($"{source} declares {project}, which does not exist. Delete the answers file if the project is gone.");
+            continue;
+        }
+
+        foreach (var path in new[] { project, tests })
+        {
+            if (File.Exists(Path.Combine(repoDir, path))
+                && !solutionText.Contains($"\"{path}\"", StringComparison.OrdinalIgnoreCase))
+            {
+                findings.Add($"{path} is not in the solution. Run: dotnet sln add -s {path.Split('/')[0]} {path}");
+            }
+        }
+
+        if (File.Exists(Path.Combine(repoDir, tests))
+            && dotnetWorkflows.Count > 0
+            && !dotnetWorkflows.Any(text => text.Contains(tests, StringComparison.OrdinalIgnoreCase)))
+        {
+            findings.Add($"{tests} is not in any dotnet-ci.yml test shard. Add it to the shards in the CI workflow.");
         }
     }
 }

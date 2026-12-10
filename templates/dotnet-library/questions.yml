@@ -1,0 +1,46 @@
+# dotnet-library: one .NET project and its tests, under src/<name> and tests/<name>.Tests. Apply it once per project,
+# after dotnet-solution; each instance keeps its answers in .copier/dotnet-library-<name>.yml. Keys here are unique
+# across the catalogue; a default may read root questions, data passed with --data-file, and questions earlier in this
+# file, never another template's questions.
+
+_exclude:
+  - |
+    [% if template == 'dotnet-library' %]
+    [# CLI entry point: only for the cli archetype. #]
+    [% if dotnet_archetype != 'cli' %]
+    /src/[[ library_name ]]/Program.cs
+    [% endif %]
+    [% endif %]
+
+library_name:
+  type: str
+  help: >-
+    Project name, also its namespace (e.g. MyApp or MyApp.Core). Start it with the repository name so the CI
+    coverage filter from repo includes it.
+  when: "[[ template == 'dotnet-library' ]]"
+  default: "[[ solution_name | default(project_name) ]]"
+  validator: "[% if not library_name or ' ' in library_name or '/' in library_name %]Project name must be non-empty and contain no spaces or slashes.[% endif %]"
+
+dotnet_archetype:
+  type: str
+  help: Project shape.
+  when: "[[ template == 'dotnet-library' ]]"
+  choices:
+    Library (NuGet package): library
+    CLI tool (DotMake + Spectre.Console): cli
+    Roslyn source generator: source-generator
+  default: library
+
+aot_compatible:
+  type: bool
+  help: >-
+    Mark the project AOT-compatible (IsAotCompatible)? Turns on the trim and AOT analyzers, so a native AOT CLI can
+    reference it safely.
+  when: "[[ template == 'dotnet-library' and dotnet_archetype != 'source-generator' ]]"
+  default: true
+
+library_packable:
+  type: bool
+  help: Is this project a NuGet package (IsPackable)?
+  when: "[[ template == 'dotnet-library' ]]"
+  default: "[[ dotnet_archetype != 'cli' ]]"
