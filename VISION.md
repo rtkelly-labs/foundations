@@ -41,6 +41,16 @@ adjacent concerns to dedicated tools and wires them in rather than duplicating t
 
 ## Principles
 
+- **Ban, don't advise.** The baseline takes features away rather than recommending against them:
+  warnings are errors, analyzers are on, and APIs with a better replacement are banned outright. As
+  [Less is more: language features](https://blog.ploeh.dk/2015/04/13/less-is-more-language-features/)
+  argues, removing the right feature does not stop you writing valid programs; it stops you writing some
+  invalid ones. This matters more when agents write the code: an agent takes whatever path a
+  repository allows, so the baseline makes the ideal path the only one that builds.
+- **Shared rules here, project rules at home.** `foundations` holds the constraints that are the same
+  in every repository. A repository adds the ones specific to its own domain (its own banned
+  symbols, analyzer severities, architecture tests). A rule moves here once a second repository
+  needs it.
 - **Pinned, never implicit.** Consumers pin an exact commit or version so builds stay reproducible and upgrades are
   deliberate.
 - **Generic and public.** Everything here is reusable across repositories and carries no repo-specific or private
