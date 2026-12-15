@@ -43,8 +43,8 @@ adjacent concerns to dedicated tools and wires them in rather than duplicating t
 
 - **Ban, don't advise.** The baseline takes features away rather than recommending against them:
   warnings are errors, analyzers are on, and APIs with a better replacement are banned outright. As
-  Mark Seemann puts it in [Less is more: language features](https://blog.ploeh.dk/2015/04/13/less-is-more-language-features/),
-  removing the right feature does not stop you writing valid programs; it stops you writing some
+  [Less is more: language features](https://blog.ploeh.dk/2015/04/13/less-is-more-language-features/)
+  argues, removing the right feature does not stop you writing valid programs; it stops you writing some
   invalid ones. This matters more when agents write the code: an agent takes whatever path a
   repository allows, so the baseline makes the ideal path the only one that builds.
 - **Shared rules here, project rules at home.** `foundations` holds the constraints that are the same
