@@ -5,8 +5,14 @@
          <Import Project="$(MSBuildThisFileDirectory)paket-files/build/rtkelly-labs/foundations/dotnet/Common.props" />
 
        The bar: nullable on, warnings are errors, every analyzer on, deterministic builds. -->
+  <!-- net11.0 unless the repository targets several frameworks. A project-level TargetFramework turns TargetFrameworks
+       off, so a repository that multi-targets sets TargetFrameworks before this import (in Directory.Build.props), and
+       this default stays unset. Not in a project file: by then this import has already set TargetFramework. -->
   <PropertyGroup>
-    <TargetFramework>net11.0</TargetFramework>
+    <TargetFramework Condition="'$(TargetFramework)' == '' and '$(TargetFrameworks)' == ''">net11.0</TargetFramework>
+  </PropertyGroup>
+
+  <PropertyGroup>
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>

@@ -4,7 +4,7 @@ source https://api.nuget.org/v3/index.json
 storage: none
 strategy: min
 lowest_matching: true
-framework: net11.0
+framework: [[ target_frameworks.split(';') | join(', ') ]]
 
 // Analyzers: a new rule is a build error (warnings are errors), so upgrades are deliberate.
 nuget Microsoft.CodeAnalysis.BannedApiAnalyzers = 5.6.0

@@ -50,6 +50,17 @@ dotnet_sdk_version:
   when: "[[ template == 'dotnet-solution' ]]"
   default: "11.0.100"
 
+target_frameworks:
+  type: str
+  help: >-
+    Target frameworks, separated by semicolons (net11.0, or net10.0;net11.0). They set TargetFrameworks in
+    Directory.Build.props and the Paket Main group's framework restriction, which must include net11.0.
+  when: "[[ template == 'dotnet-solution' ]]"
+  default: net11.0
+  validator: >-
+    [% if 'net11.0' not in target_frameworks.split(';') or ' ' in target_frameworks %]List net11.0, separated by
+    semicolons with no spaces (e.g. net10.0;net11.0).[% endif %]
+
 paket_version:
   type: str
   help: Pinned local Paket tool version in .config/dotnet-tools.json.
