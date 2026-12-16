@@ -28,7 +28,8 @@ uvx copier copy --data-file .copier/repo.yml -d template=ts-project "$src" .
 A template never edits a file another one owns. A new `dotnet-library` prints the two edits it needs: its projects
 in the `.slnx` (`dotnet sln add -s src ...`, after `dotnet paket install`), and its tests in a CI shard (the
 `ci_test_projects` answer of `repo`, or `ci.yml` directly). `check-conformance.cs` fails until both are made. A
-`cli` project also needs `solution_cli_packages=true` in `dotnet-solution`. Name projects after the repository
+`cli` project also needs `solution_cli_packages=true` in `dotnet-solution`, and a repository that multi-targets lists
+its frameworks in `target_frameworks` (see "Multi-targeting" in README.md). Name projects after the repository
 (`MyApp`, `MyApp.Core`) so the CI coverage filter includes them.
 
 ## Adding a CLI

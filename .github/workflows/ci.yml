@@ -145,6 +145,65 @@ jobs:
           fi
           grep -q 'Reflection-based serialization has been disabled' <<< "${out}" || { echo "${out}"; exit 1; }
 
+  # Common.TargetFramework.targets: TargetFrameworks in a project wins over the shared single framework, so a library
+  # that targets netstandard2.0, net10.0 and net11.0 builds all three and its tests run on both runtimes. A project
+  # that names no framework still gets net11.0 alone, and so does every project when the Build group lacks the file.
+  multitarget:
+    name: multitarget
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      DOTNET_NOLOGO: "true"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+    defaults:
+      run:
+        working-directory: tests/consumer
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          global-json-file: tests/consumer/global.json
+          dotnet-version: 10.0.x
+      - name: A multi-targeting library builds every framework it names
+        run: |
+          set -euo pipefail
+          dotnet build src/MultiTarget -c Release
+          for tfm in netstandard2.0 net10.0 net11.0; do
+            [ -f "src/MultiTarget/bin/Release/${tfm}/MultiTarget.dll" ] || { echo "::error::No ${tfm} build."; exit 1; }
+          done
+      - name: Its tests run on both runtimes, each against the matching library build
+        run: |
+          set -euo pipefail
+          dotnet build tests/MultiTarget.Tests -c Release
+          dotnet test --project tests/MultiTarget.Tests -c Release --no-build --report-trx --coverlet --coverlet-output-format json
+          shopt -s nullglob
+          trx=(TestResults/MultiTarget.Tests_net10.0_*.trx TestResults/MultiTarget.Tests_net11.0_*.trx)
+          reports=(TestResults/coverage.*.json)
+          [ "${#trx[@]}" -eq 2 ] || { echo "::error::Expected a TRX per framework, got: ${trx[*]}"; exit 1; }
+          # dotnet-ci.yml uploads TestResults/coverage.*.json, so each framework's report reaches the ratchet.
+          [ "${#reports[@]}" -eq 2 ] || { echo "::error::Expected a coverage report per framework, got: ${reports[*]}"; exit 1; }
+      - name: A project that names no framework builds net11.0 alone
+        run: |
+          set -euo pipefail
+          for project in src/Smoke src/AotCli tests/AotCli.Tests; do
+            got="$(dotnet msbuild "${project}" -getProperty:TargetFramework -getProperty:TargetFrameworks | jq -c .Properties)"
+            [ "${got}" = '{"TargetFramework":"net11.0","TargetFrameworks":""}' ] || { echo "::error::${project}: ${got}"; exit 1; }
+          done
+      - name: Without Common.TargetFramework.targets, Common.props sets net11.0 as it did before
+        run: |
+          set -euo pipefail
+          old="${RUNNER_TEMP}/old-build-group"
+          mkdir -p "${old}"
+          cp ../../dotnet/Common.props ../../dotnet/BannedSymbols.txt "${old}/"
+          sed -i "s#\$(MSBuildThisFileDirectory)../../dotnet/Common.props#${old}/Common.props#" Directory.Build.props
+          got="$(dotnet msbuild src/MultiTarget -getProperty:TargetFramework)"
+          git checkout -- Directory.Build.props
+          [ "${got}" = net11.0 ] || { echo "::error::Expected the fallback net11.0, got '${got}'."; exit 1; }
+
   # cli-matrix.cs against tests/consumer: the JIT oracle really is a JIT build, parity holds for the native binary and
   # fails for a stand-in, and bench writes both tables and a metrics document. The script runs from where Paket would
   # restore it, so it compiles under the consumer's Common.props like it does in a real repository.
@@ -267,7 +326,7 @@ jobs:
       bench: false
       timeout-minutes: 15
 
-  # actionlint over the reusable native CLI workflow: expressions, inputs, contexts and its shell steps.
+  # actionlint over the reusable native CLI and .NET workflows: expressions, inputs, contexts and their shell steps.
   workflow-lint:
     name: workflow-lint
     runs-on: ubuntu-latest
@@ -282,7 +341,7 @@ jobs:
         run: |
           set -euo pipefail
           go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
-          "$(go env GOPATH)/bin/actionlint" .github/workflows/dotnet-cli-native.yml
+          "$(go env GOPATH)/bin/actionlint" .github/workflows/dotnet-cli-native.yml .github/workflows/dotnet-ci.yml
 
   # The docs check passes a repository that follows docs/repo-docs.md, catches each rule in one that does not, and
   # holds this repository to its own standard.
@@ -393,6 +452,35 @@ jobs:
           )
           dotnet run dotnet/scripts/check-conformance.cs -- --repo "${out}" --require-answers --expected-sha "${SHA}" \
             --base-packages dotnet/base-packages.json
+      # Each variant of the full-stack repository breaks one framework rule and must fail with exit 1 and its finding:
+      # Paket's framework list disagrees with target_frameworks, and a project multi-targets a framework the list
+      # leaves out without Common.TargetFramework.targets in the Build group. The list that matches passes.
+      - name: Conformance holds Paket's framework list to target_frameworks and the projects
+        run: |
+          set -euo pipefail
+          check() { dotnet run dotnet/scripts/check-conformance.cs -- --repo "$1" --base-packages dotnet/base-packages.json > "$1.log" 2>&1; }
+          variant() {
+            local dir="${RUNNER_TEMP}/frameworks-$1"
+            cp -R "${RUNNER_TEMP}/fullstack" "${dir}"
+            sed -i 's/^target_frameworks: .*/target_frameworks: net10.0, net11.0/' "${dir}/.copier/dotnet-solution.yml"
+            echo "${dir}"
+          }
+          expect() {
+            local dir="$1" finding="$2" code=0
+            check "${dir}" || code=$?
+            cat "${dir}.log"
+            [ "${code}" -eq 1 ] || { echo "::error::$(basename "${dir}"): expected exit 1, got ${code}."; exit 1; }
+            grep -qF "${finding}" "${dir}.log" || { echo "::error::$(basename "${dir}"): no finding: ${finding}"; exit 1; }
+          }
+          grep -qx 'target_frameworks: net11.0' "${RUNNER_TEMP}/fullstack/.copier/dotnet-solution.yml"
+          dir="$(variant header)"
+          expect "${dir}" "paket.dependencies sets 'framework: net11.0', expected 'framework: net10.0, net11.0'"
+          dir="$(variant matches)"
+          sed -i 's/^framework: .*/framework: net10.0, net11.0/' "${dir}/paket.dependencies"
+          check "${dir}" || { cat "${dir}.log"; echo "::error::A matching framework list failed."; exit 1; }
+          sed -i 's#<PropertyGroup>#<PropertyGroup>\n    <TargetFrameworks>net9.0;net11.0</TargetFrameworks>#' "${dir}/src/SampleApp/SampleApp.csproj"
+          expect "${dir}" "src/SampleApp/SampleApp.csproj targets net9.0, which paket.dependencies' Main-group 'framework: net10.0, net11.0' leaves out"
+          grep -qF 'src/SampleApp/SampleApp.csproj sets TargetFrameworks, which Common.props' "${dir}.log"
       # A repository generated by the single template (the last commit before the catalogue) must refuse a plain
       # update without touching a file, migrate with README's commands to answers files and nothing else, and then
       # update per answers file.

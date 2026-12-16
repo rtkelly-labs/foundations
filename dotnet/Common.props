@@ -6,7 +6,6 @@
 
        The bar: nullable on, warnings are errors, every analyzer on, deterministic builds. -->
   <PropertyGroup>
-    <TargetFramework>net11.0</TargetFramework>
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -25,6 +24,23 @@
     <!-- Paket lists every package in paket.lock as a direct PackageReference, including ones the shared framework
          already provides. NuGet's package pruning then warns (NU1510) that it will not prune them; the warning is noise. -->
     <NoWarn>$(NoWarn);NU1510</NoWarn>
+  </PropertyGroup>
+
+  <!-- One target framework, net11.0, for every project that names none. Common.TargetFramework.targets sets it after
+       the project file, so a project, or a Directory.Build.props below this one, may set TargetFrameworks to
+       multi-target or TargetFramework to pick another. A TargetFramework set here would win over any TargetFrameworks
+       and silently turn multi-targeting off. Without that file (a Paket Build group that does not list it), the
+       framework is set here as before. -->
+  <PropertyGroup>
+    <_CommonTargetFramework>net11.0</_CommonTargetFramework>
+    <_CommonTargetFrameworkTargets>$(MSBuildThisFileDirectory)Common.TargetFramework.targets</_CommonTargetFrameworkTargets>
+  </PropertyGroup>
+  <PropertyGroup Condition="Exists('$(_CommonTargetFrameworkTargets)')">
+    <BeforeMicrosoftNETSdkTargets Condition="'$(BeforeMicrosoftNETSdkTargets)' == ''">$(_CommonTargetFrameworkTargets)</BeforeMicrosoftNETSdkTargets>
+    <BeforeMicrosoftNETSdkTargets Condition="!$(BeforeMicrosoftNETSdkTargets.Contains('$(_CommonTargetFrameworkTargets)'))">$(BeforeMicrosoftNETSdkTargets);$(_CommonTargetFrameworkTargets)</BeforeMicrosoftNETSdkTargets>
+  </PropertyGroup>
+  <PropertyGroup Condition="!Exists('$(_CommonTargetFrameworkTargets)')">
+    <TargetFramework>$(_CommonTargetFramework)</TargetFramework>
   </PropertyGroup>
 
   <!-- The repo root is the nearest folder above the project with a global.json. Set RepoRoot before the import to
