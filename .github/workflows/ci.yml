@@ -553,6 +553,8 @@ jobs:
           - { name: dotnet-cli-template, stack: dotnet, cli_template: true, timeout: 30 }
           # repo + dotnet-solution + two dotnet-library instances in one repository.
           - { name: monorepo, stack: dotnet, libraries: SampleApp SampleApp.Core, dotnet_archetype: library }
+          # A library and its tests on net10.0 and net11.0: Paket's framework list from target_frameworks restores both.
+          - { name: multitarget, stack: dotnet, libraries: SampleApp, dotnet_archetype: library, target_frameworks: "net10.0, net11.0" }
           - { name: vite-ui, stack: ts-ui, archetype: vite-ui, design_system: "true" }
           - { name: vite-ui-plain, stack: ts-ui, archetype: vite-ui, design_system: "false" }
           - { name: next-ui, stack: ts-ui, archetype: next-ui, design_system: "true" }
@@ -566,6 +568,7 @@ jobs:
       DESIGN_SYSTEM: ${{ matrix.design_system || 'true' }}
       DOTNET_ARCHETYPE: ${{ matrix.dotnet_archetype || 'library' }}
       LIBRARIES: ${{ matrix.libraries || 'SampleApp' }}
+      TARGET_FRAMEWORKS: ${{ matrix.target_frameworks || 'net11.0' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -573,6 +576,7 @@ jobs:
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
           global-json-file: tests/consumer/global.json
+          dotnet-version: ${{ matrix.target_frameworks && '10.0.x' || '' }}
       - uses: pnpm/action-setup@a3252b78c470c02df07e9d59298aecedc3ccdd6d # v3.0.0
         if: matrix.stack == 'ts-ui'
         with:
@@ -599,7 +603,7 @@ jobs:
             [ "${DOTNET_ARCHETYPE}" = cli ] && cli=true
             copy -d template=repo -d project_name=SampleApp -d stack=dotnet -d foundations_sha="${SHA}" \
               -d ci_test_projects="${tests}"
-            copy --data-file "${out}/.copier/repo.yml" -d template=dotnet-solution \
+            copy --data-file "${out}/.copier/repo.yml" -d template=dotnet-solution -d target_frameworks="${TARGET_FRAMEWORKS}" \
               -d solution_cli_packages="${cli}" -d is_packable="$([ "${cli}" = true ] && echo false || echo true)"
             for library in "${libraries[@]}"; do
               copy --data-file "${out}/.copier/dotnet-solution.yml" -d template=dotnet-library \
@@ -620,6 +624,14 @@ jobs:
           dotnet tool restore
           dotnet paket config add-token github "${PAKET_GITHUB_TOKEN}"
           dotnet paket install
+          grep -qx "framework: ${TARGET_FRAMEWORKS}" paket.dependencies
+          if [ "${TARGET_FRAMEWORKS}" != net11.0 ]; then
+            # Stand in for a pin at this commit: the template pins an older one, whose Common.props has no
+            # Common.TargetFramework.targets. Then every project multi-targets from the root props, as README shows.
+            build=paket-files/build/rtkelly-labs/foundations
+            cp "${GITHUB_WORKSPACE}/dotnet/Common.props" "${GITHUB_WORKSPACE}/dotnet/Common.TargetFramework.targets" "${build}/dotnet/"
+            sed -i 's#</Project>#  <PropertyGroup>\n    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>\n  </PropertyGroup>\n</Project>#' Directory.Build.props
+          fi
           # What each dotnet-library's after-copy message asks for.
           for library in "${libraries[@]}"; do
             dotnet sln SampleApp.slnx add -s src "src/${library}/${library}.csproj"
@@ -633,10 +645,24 @@ jobs:
               [ -f "${dll}" ] || { echo "::error::${dll} was not built."; exit 1; }
             done
           done
+          if [ "${TARGET_FRAMEWORKS}" != net11.0 ]; then
+            # Built for net10.0 too, with Paket's packages restored for each framework.
+            for library in "${libraries[@]}"; do
+              for dll in "src/${library}/bin/Release/net10.0/${library}.dll" "tests/${library}.Tests/bin/Release/net10.0/${library}.Tests.dll"; do
+                [ -f "${dll}" ] || { echo "::error::${dll} was not built."; exit 1; }
+              done
+              jq -e '.targets | (."net10.0" | has("xunit.v3.mtp-v2/4.0.3")) and (."net11.0" | has("xunit.v3.mtp-v2/4.0.3"))' \
+                "tests/${library}.Tests/obj/project.assets.json"
+            done
+          fi
           dotnet test --solution SampleApp.slnx -c Release --no-build
           dotnet format SampleApp.slnx --verify-no-changes
           if [ "${DOTNET_ARCHETYPE}" = cli ]; then
             dotnet run --project src/SampleApp -c Release --no-build -- world
+          fi
+          if [ "${TARGET_FRAMEWORKS}" != net11.0 ]; then
+            # Listed only after every restore: Paket cannot fetch it at the template's pin. Conformance reads it.
+            sed -i "/dotnet\/Common.props github/a\  github rtkelly-labs/foundations:${SHA} dotnet/Common.TargetFramework.targets github" paket.dependencies
           fi
       - name: Install, lint, typecheck, test and build the TypeScript starter
         if: matrix.stack == 'ts-ui'
