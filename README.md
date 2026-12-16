@@ -96,6 +96,11 @@ dotnet tool restore && dotnet paket restore
 </Project>
 ```
 
+To target several frameworks, set `TargetFrameworks` in `Directory.Build.props` before the import (`Common.props`
+defaults `TargetFramework` to net11.0 only when neither is set, and a project-level `TargetFramework` turns
+multi-targeting off), and list them in the Paket Main group, for example `framework: net10.0, net11.0`. The list must
+include net11.0. The `dotnet-solution` template does both from its `target_frameworks` answer (`net10.0;net11.0`).
+
 Keep these files in the repo itself:
 
 - `global.json`, which the SDK reads before MSBuild runs.

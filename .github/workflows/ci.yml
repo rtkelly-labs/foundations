@@ -465,6 +465,8 @@ jobs:
           - { name: dotnet-cli-template, stack: dotnet, cli_template: true, timeout: 30 }
           # repo + dotnet-solution + two dotnet-library instances in one repository.
           - { name: monorepo, stack: dotnet, libraries: SampleApp SampleApp.Core, dotnet_archetype: library }
+          # dotnet-solution with two target frameworks: one Paket group, every project and test on both.
+          - { name: multi-target, stack: dotnet, libraries: SampleApp, dotnet_archetype: library, target_frameworks: "net10.0;net11.0" }
           - { name: vite-ui, stack: ts-ui, archetype: vite-ui, design_system: "true" }
           - { name: vite-ui-plain, stack: ts-ui, archetype: vite-ui, design_system: "false" }
           - { name: next-ui, stack: ts-ui, archetype: next-ui, design_system: "true" }
@@ -478,6 +480,7 @@ jobs:
       DESIGN_SYSTEM: ${{ matrix.design_system || 'true' }}
       DOTNET_ARCHETYPE: ${{ matrix.dotnet_archetype || 'library' }}
       LIBRARIES: ${{ matrix.libraries || 'SampleApp' }}
+      TARGET_FRAMEWORKS: ${{ matrix.target_frameworks || 'net11.0' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -485,6 +488,8 @@ jobs:
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
           global-json-file: tests/consumer/global.json
+          # The multi-target entry also runs its tests on net10.0.
+          dotnet-version: ${{ matrix.target_frameworks && '10.0.x' || '' }}
       - uses: pnpm/action-setup@a3252b78c470c02df07e9d59298aecedc3ccdd6d # v3.0.0
         if: matrix.stack == 'ts-ui'
         with:
@@ -511,7 +516,7 @@ jobs:
             [ "${DOTNET_ARCHETYPE}" = cli ] && cli=true
             copy -d template=repo -d project_name=SampleApp -d stack=dotnet -d foundations_sha="${SHA}" \
               -d ci_test_projects="${tests}"
-            copy --data-file "${out}/.copier/repo.yml" -d template=dotnet-solution \
+            copy --data-file "${out}/.copier/repo.yml" -d template=dotnet-solution -d target_frameworks="${TARGET_FRAMEWORKS}" \
               -d solution_cli_packages="${cli}" -d is_packable="$([ "${cli}" = true ] && echo false || echo true)"
             for library in "${libraries[@]}"; do
               copy --data-file "${out}/.copier/dotnet-solution.yml" -d template=dotnet-library \
@@ -532,6 +537,8 @@ jobs:
           dotnet tool restore
           dotnet paket config add-token github "${PAKET_GITHUB_TOKEN}"
           dotnet paket install
+          # The pin above predates this checkout; build with this checkout's shared files.
+          cp "${GITHUB_WORKSPACE}"/dotnet/*.props "${GITHUB_WORKSPACE}"/dotnet/*.targets paket-files/build/rtkelly-labs/foundations/dotnet/
           # What each dotnet-library's after-copy message asks for.
           for library in "${libraries[@]}"; do
             dotnet sln SampleApp.slnx add -s src "src/${library}/${library}.csproj"
@@ -539,10 +546,13 @@ jobs:
           done
           dotnet build SampleApp.slnx -c Release
           # An empty solution builds too, so check that every project and its tests compiled.
+          IFS=';' read -ra frameworks <<< "${TARGET_FRAMEWORKS}"
           for library in "${libraries[@]}"; do
-            for dll in "src/${library}/bin/Release/net11.0/${library}.dll" \
-              "tests/${library}.Tests/bin/Release/net11.0/${library}.Tests.dll"; do
-              [ -f "${dll}" ] || { echo "::error::${dll} was not built."; exit 1; }
+            for tfm in "${frameworks[@]}"; do
+              for dll in "src/${library}/bin/Release/${tfm}/${library}.dll" \
+                "tests/${library}.Tests/bin/Release/${tfm}/${library}.Tests.dll"; do
+                [ -f "${dll}" ] || { echo "::error::${dll} was not built."; exit 1; }
+              done
             done
           done
           dotnet test --solution SampleApp.slnx -c Release --no-build
@@ -567,6 +577,21 @@ jobs:
           set -euo pipefail
           dotnet run dotnet/scripts/check-conformance.cs -- --repo "${RUNNER_TEMP}/starter" --require-answers \
             --expected-sha "${SHA}" --base-packages dotnet/base-packages.json
+      # The framework restriction may list more frameworks than the baseline's net11.0, never leave it out.
+      - name: Conformance fails a framework list without net11.0
+        if: matrix.target_frameworks
+        run: |
+          set -euo pipefail
+          dir="${RUNNER_TEMP}/no-net11"
+          cp -R "${RUNNER_TEMP}/starter" "${dir}"
+          sed -i 's/^framework: .*/framework: net10.0/' "${dir}/paket.dependencies"
+          set +e
+          dotnet run dotnet/scripts/check-conformance.cs -- --repo "${dir}" --base-packages dotnet/base-packages.json > "${dir}.log" 2>&1
+          code=$?
+          set -e
+          cat "${dir}.log"
+          [ "${code}" -eq 1 ] || { echo "::error::Expected exit 1, got ${code}."; exit 1; }
+          grep -qF "sets 'framework: net10.0', which must include net11.0." "${dir}.log" || { echo "::error::No framework finding."; exit 1; }
       # dotnet-cli: the steps below follow its after-copy message, so the message and this job cannot drift apart.
       # A dotted name proves the command default (sampleapp-cli) and that the CLI starts with no shard of its own.
       - name: Compose repo, dotnet-solution and dotnet-cli

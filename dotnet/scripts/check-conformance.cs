@@ -419,7 +419,8 @@ static void CheckPaketBasePackages(
             break;
         }
 
-        var headerMatch = Regex.Match(line, @"^(storage|strategy|lowest_matching|framework)\s*:\s*(\S+)$", RegexOptions.IgnoreCase);
+        // framework may list several, comma separated (framework: net10.0, net11.0); the others take one value.
+        var headerMatch = Regex.Match(line, @"^(storage|strategy|lowest_matching|framework)\s*:\s*(\S.*?)\s*$", RegexOptions.IgnoreCase);
         if (headerMatch.Success)
         {
             headers[headerMatch.Groups[1].Value] = headerMatch.Groups[2].Value;
@@ -460,6 +461,16 @@ static void CheckPaketBasePackages(
             if (!headers.TryGetValue(prop.Name, out var actualValue))
             {
                 findings.Add($"paket.dependencies is missing Main-group header '{prop.Name}: {expectedValue}'.");
+            }
+            else if (string.Equals(prop.Name, "framework", StringComparison.OrdinalIgnoreCase))
+            {
+                // A repository may target more frameworks than the baseline, never fewer.
+                var actualFrameworks = Frameworks(actualValue);
+                var missing = Frameworks(expectedValue).Where(f => !actualFrameworks.Contains(f)).ToList();
+                if (missing.Count > 0)
+                {
+                    findings.Add($"paket.dependencies sets 'framework: {actualValue}', which must include {string.Join(", ", missing)}.");
+                }
             }
             else if (!string.Equals(actualValue, expectedValue, StringComparison.OrdinalIgnoreCase))
             {
@@ -533,6 +544,9 @@ static void CheckPaketBasePackages(
         }
     }
 }
+
+static HashSet<string> Frameworks(string value) =>
+    value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
 static Dictionary<string, string> ReadAnswers(string path)
 {

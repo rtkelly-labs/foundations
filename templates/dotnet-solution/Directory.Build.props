@@ -1,5 +1,10 @@
 <Project>
-  <Import Project="$(MSBuildThisFileDirectory)paket-files/build/rtkelly-labs/foundations/dotnet/Common.props" />
+[% if ';' in target_frameworks %]  <!-- Before Common.props, which defaults TargetFramework to net11.0 only when this is unset. -->
+  <PropertyGroup>
+    <TargetFrameworks>[[ target_frameworks ]]</TargetFrameworks>
+  </PropertyGroup>
+
+[% endif %]  <Import Project="$(MSBuildThisFileDirectory)paket-files/build/rtkelly-labs/foundations/dotnet/Common.props" />
 [% if is_packable %]  <Import Project="$(MSBuildThisFileDirectory)paket-files/build/rtkelly-labs/foundations/dotnet/Common.Pack.props" />
 [% endif %]
   <!-- The coverage ratchet reads these literally from this file. -->
