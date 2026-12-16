@@ -578,8 +578,9 @@ static SortedSet<string> ParseFrameworks(string value) =>
 
 // A project that targets a framework the Main group's restriction leaves out builds with no packages from it at all, and
 // a TargetFrameworks list is ignored unless Common.props can defer its default framework to
-// Common.TargetFramework.targets. Both fail silently, so both are findings. Only projects with a paket.references, and
-// the Directory.Build.props files that may set frameworks for them, are read; MSBuild expressions are skipped.
+// Common.TargetFramework.targets. Both fail silently, so both are findings. Every project and Directory.Build.props is
+// read for TargetFrameworks; only those with a paket.references (and every Directory.Build.props) are held to the
+// Paket list. MSBuild expressions are skipped.
 static void CheckProjectFrameworks(string repoDir, string depsText, List<string> findings)
 {
     var mainGroup = Regex.Match(depsText, @"\A(?<body>.*?)(?=^\s*group\s|\z)", RegexOptions.Multiline | RegexOptions.Singleline).Groups["body"].Value;
@@ -594,10 +595,7 @@ static void CheckProjectFrameworks(string repoDir, string depsText, List<string>
     {
         var relative = Path.GetRelativePath(repoDir, path).Replace('\\', '/');
         var isProps = Path.GetFileName(path).Equals("Directory.Build.props", StringComparison.OrdinalIgnoreCase);
-        if (!isProps && !File.Exists(Path.Combine(Path.GetDirectoryName(path)!, "paket.references")))
-        {
-            continue;
-        }
+        var usesPaket = isProps || File.Exists(Path.Combine(Path.GetDirectoryName(path)!, "paket.references"));
 
         if (LoadProject(path, relative, findings) is not { } doc)
         {
@@ -613,9 +611,10 @@ static void CheckProjectFrameworks(string repoDir, string depsText, List<string>
 
             foreach (var framework in element.Value.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             {
-                // net11.0-windows restores as net11.0.
+                // A header entry of net11.0 also covers net11.0-windows.
                 var moniker = framework.Split('-')[0];
-                if (restricted is not null && !framework.Contains('$', StringComparison.Ordinal) && !restricted.Contains(moniker))
+                if (usesPaket && restricted is not null && !framework.Contains('$', StringComparison.Ordinal)
+                    && !restricted.Contains(framework) && !restricted.Contains(moniker))
                 {
                     findings.Add($"{relative} targets {framework}, which paket.dependencies' Main-group 'framework: {header.Groups[1].Value.Trim()}' leaves out, so it restores no packages. Add it to target_frameworks in .copier/dotnet-solution.yml and to that header.");
                 }

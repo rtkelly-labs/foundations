@@ -48,9 +48,9 @@ _message_after_copy: |
   For a CLI that ships native binaries, with specs against the binary and parity, use the dotnet-cli template.
   [% endif %][% if dotnet_archetype == 'source-generator' %]
   A source generator targets netstandard2.0, which Paket restores packages for only when it is listed (check-conformance.cs
-  fails until it is). Commit this run first, then:
+  fails until it is). Commit this run first, then append it to the current target_frameworks answer, keeping the rest:
 
-    uvx copier update --defaults -a .copier/dotnet-solution.yml -d target_frameworks='net11.0, netstandard2.0'
+    uvx copier update --defaults -a .copier/dotnet-solution.yml -d target_frameworks='<current list>, netstandard2.0'
   [% endif %][% endif %][% if template == 'dotnet-cli' %]
   Add the CLI packages and shared CLI files to Paket, the projects to the solution, and the tests to CI
   (check-conformance.cs fails until all three are done). Commit this run first, then:
