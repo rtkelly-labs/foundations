@@ -1,0 +1,18 @@
+<Project>
+  <!-- Opt-in: `dotnet pack` with NuGet's own pack instead of Paket's. Common.targets imports this when the Build group
+       lists it; a repository that publishes packages lists it next to Common.Pack.props.
+
+       Paket.Restore.targets, imported from the project file, stops NuGet's pack once it has written the nuspec, rewrites
+       the dependencies (fix-nuspecs) and packs again from that nuspec. Two things go wrong:
+         - A pack from a nuspec cannot build a symbols package, so IncludeSymbols with SymbolPackageFormat snupkg fails
+           with NU5005 (Paket 12.0.0 and 12.0.2).
+         - fix-nuspecs turns each `nuget X = 1.2.3` pin into an exact `[1.2.3]` dependency, so a consumer of the package
+           cannot take a newer X. NuGet's pack writes `1.2.3` (at least 1.2.3) for each framework instead, the floor the
+           Main group's `strategy: min` and `lowest_matching: true` build against.
+       NuGet's pack reads the dependencies from the restore's assets file, so PrivateAssets from Common.targets still keeps
+       build-time packages out of the package.
+
+       Common.targets is imported after the project file, so these empty definitions replace Paket's. -->
+  <Target Name="PaketDisableDirectPack" />
+  <Target Name="PaketOverrideNuspec" />
+</Project>

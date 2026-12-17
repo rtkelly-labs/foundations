@@ -6,7 +6,8 @@
 //       [--require-answers] [--stack dotnet|ts-ui|fullstack] [--ts-dir <rel>]
 //
 // Verifies that a consuming repository remains aligned with its declared Copier answers, pinned foundations commit,
-// required Paket tooling (.NET), base-packages.json policy, solution format (.slnx), shared imports, and TS UI baseline.
+// required Paket tooling (.NET), base-packages.json policy, Paket's framework list against the projects' frameworks,
+// solution format (.slnx), shared imports, and TS UI baseline.
 //
 // Answers come from .copier/*.yml, one file per applied template (repo, dotnet-solution, dotnet-library-<name>,
 // dotnet-cli-<name>, ts-project[-<dir>]), and from the single template's .copier-answers.yml in repositories not yet migrated.
@@ -287,8 +288,10 @@ static void CheckDotnetConformance(
 
         if (basePackagesPath is not null)
         {
-            CheckPaketBasePackages(depsText, basePackagesPath, archetypes, findings, notes);
+            CheckPaketBasePackages(depsText, basePackagesPath, archetypes, answers, findings, notes);
         }
+
+        CheckProjectFrameworks(repoDir, depsText, findings);
     }
 
     var dotnetToolsPath = Path.Combine(repoDir, ".config", "dotnet-tools.json");
@@ -399,6 +402,7 @@ static void CheckPaketBasePackages(
     string depsText,
     string basePackagesPath,
     HashSet<string> archetypes,
+    Dictionary<string, string> answers,
     List<string> findings,
     List<string> notes)
 {
@@ -419,10 +423,11 @@ static void CheckPaketBasePackages(
             break;
         }
 
-        var headerMatch = Regex.Match(line, @"^(storage|strategy|lowest_matching|framework)\s*:\s*(\S+)$", RegexOptions.IgnoreCase);
+        // framework takes a comma-separated list, such as `framework: net10.0, net11.0, netstandard2.0`.
+        var headerMatch = Regex.Match(line, @"^(storage|strategy|lowest_matching|framework)\s*:\s*(.+)$", RegexOptions.IgnoreCase);
         if (headerMatch.Success)
         {
-            headers[headerMatch.Groups[1].Value] = headerMatch.Groups[2].Value;
+            headers[headerMatch.Groups[1].Value] = headerMatch.Groups[2].Value.Trim();
             continue;
         }
 
@@ -457,6 +462,12 @@ static void CheckPaketBasePackages(
         foreach (var prop in expectedHeaders.EnumerateObject())
         {
             var expectedValue = prop.Value.GetString() ?? string.Empty;
+            if (string.Equals(prop.Name, "framework", StringComparison.OrdinalIgnoreCase))
+            {
+                CheckFrameworkHeader(headers.GetValueOrDefault("framework"), expectedValue, answers, findings);
+                continue;
+            }
+
             if (!headers.TryGetValue(prop.Name, out var actualValue))
             {
                 findings.Add($"paket.dependencies is missing Main-group header '{prop.Name}: {expectedValue}'.");
@@ -530,6 +541,115 @@ static void CheckPaketBasePackages(
                 var missing = ids.Except(present, StringComparer.OrdinalIgnoreCase);
                 findings.Add($"paket.dependencies declares {string.Join(", ", present)} without coupled package(s): {string.Join(", ", missing)}.");
             }
+        }
+    }
+}
+
+// The Main group restricts Paket to the frameworks the repository builds. Without target_frameworks in the answers that
+// is base-packages.json's framework alone; with it, exactly the declared list, which must keep the baseline: a project
+// that names no framework builds it.
+static void CheckFrameworkHeader(string? actual, string baseline, Dictionary<string, string> answers, List<string> findings)
+{
+    var baselineSet = ParseFrameworks(baseline);
+    var answered = answers.TryGetValue("target_frameworks", out var answer) && answer.Length > 0;
+    var declared = answered && answer is not null ? answer : baseline;
+    var declaredSet = ParseFrameworks(declared);
+    var expected = string.Join(", ", declaredSet);
+
+    var missingBaseline = baselineSet.Except(declaredSet, StringComparer.OrdinalIgnoreCase).ToList();
+    if (missingBaseline.Count > 0)
+    {
+        findings.Add($"target_frameworks '{declared}' must include {string.Join(", ", missingBaseline)}: every project that names no framework builds it.");
+    }
+
+    if (actual is null)
+    {
+        findings.Add($"paket.dependencies is missing Main-group header 'framework: {expected}'.");
+    }
+    else if (!ParseFrameworks(actual).SetEquals(declaredSet))
+    {
+        var source = answered ? " (target_frameworks in .copier/dotnet-solution.yml)" : "";
+        findings.Add($"paket.dependencies sets 'framework: {actual}', expected 'framework: {expected}'{source}.");
+    }
+}
+
+static SortedSet<string> ParseFrameworks(string value) =>
+    new(value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), StringComparer.OrdinalIgnoreCase);
+
+// A project that targets a framework the Main group's restriction leaves out builds with no packages from it at all, and
+// a TargetFrameworks list is ignored unless Common.props can defer its default framework to
+// Common.TargetFramework.targets. Both fail silently, so both are findings. Every project and Directory.Build.props is
+// read for TargetFrameworks; only those with a paket.references (and every Directory.Build.props) are held to the
+// Paket list. MSBuild expressions are skipped.
+static void CheckProjectFrameworks(string repoDir, string depsText, List<string> findings)
+{
+    var mainGroup = Regex.Match(depsText, @"\A(?<body>.*?)(?=^\s*group\s|\z)", RegexOptions.Multiline | RegexOptions.Singleline).Groups["body"].Value;
+    var header = Regex.Match(mainGroup, @"^\s*framework\s*:\s*(.+)$", RegexOptions.Multiline | RegexOptions.IgnoreCase);
+    var restricted = header.Success ? ParseFrameworks(header.Groups[1].Value) : null;
+    var buildGroup = Regex.Match(depsText, @"^\s*group\s+Build\s*$(?<body>.*?)(?=^\s*group\s|\z)",
+        RegexOptions.Multiline | RegexOptions.Singleline | RegexOptions.IgnoreCase).Groups["body"].Value;
+    var hasDeferral = Regex.IsMatch(buildGroup, @"^\s*github\s+rtkelly-labs/foundations:\S+\s+dotnet/Common\.TargetFramework\.targets(\s|$)", RegexOptions.Multiline);
+    string? multiTargeting = null;
+
+    foreach (var path in EnumerateBuildFiles(repoDir))
+    {
+        var relative = Path.GetRelativePath(repoDir, path).Replace('\\', '/');
+        var isProps = Path.GetFileName(path).Equals("Directory.Build.props", StringComparison.OrdinalIgnoreCase);
+        var usesPaket = isProps || File.Exists(Path.Combine(Path.GetDirectoryName(path)!, "paket.references"));
+
+        if (LoadProject(path, relative, findings) is not { } doc)
+        {
+            continue;
+        }
+
+        foreach (var element in doc.Descendants().Where(static e => e.Name.LocalName is "TargetFramework" or "TargetFrameworks"))
+        {
+            if (element.Name.LocalName == "TargetFrameworks" && element.Value.Trim().Length > 0)
+            {
+                multiTargeting ??= relative;
+            }
+
+            foreach (var framework in element.Value.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                // A header entry of net11.0 also covers net11.0-windows.
+                var moniker = framework.Split('-')[0];
+                if (usesPaket && restricted is not null && !framework.Contains('$', StringComparison.Ordinal)
+                    && !restricted.Contains(framework) && !restricted.Contains(moniker))
+                {
+                    findings.Add($"{relative} targets {framework}, which paket.dependencies' Main-group 'framework: {header.Groups[1].Value.Trim()}' leaves out, so it restores no packages. Add it to target_frameworks in .copier/dotnet-solution.yml and to that header.");
+                }
+            }
+        }
+    }
+
+    if (multiTargeting is not null && !hasDeferral)
+    {
+        findings.Add($"{multiTargeting} sets TargetFrameworks, which Common.props' default framework silently overrides unless paket.dependencies lists dotnet/Common.TargetFramework.targets in group Build.");
+    }
+}
+
+static IEnumerable<string> EnumerateBuildFiles(string dir)
+{
+    foreach (var file in Directory.EnumerateFiles(dir))
+    {
+        var name = Path.GetFileName(file);
+        if (name.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) || name.Equals("Directory.Build.props", StringComparison.OrdinalIgnoreCase))
+        {
+            yield return file;
+        }
+    }
+
+    foreach (var sub in Directory.EnumerateDirectories(dir))
+    {
+        var name = Path.GetFileName(sub);
+        if (name.StartsWith('.', StringComparison.Ordinal) || name is "bin" or "obj" or "paket-files" or "node_modules" or "temp" or "TestResults")
+        {
+            continue;
+        }
+
+        foreach (var file in EnumerateBuildFiles(sub))
+        {
+            yield return file;
         }
     }
 }

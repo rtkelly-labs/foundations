@@ -19,4 +19,7 @@
       <PackageReference Condition="!$(_CommonPrivatePackages.Contains(';%(Identity);'))" PrivateAssets="" />
     </ItemGroup>
   </Target>
+
+  <!-- `dotnet pack` with NuGet's pack, not Paket's, when the Build group lists Common.Pack.targets (see that file). -->
+  <Import Project="$(MSBuildThisFileDirectory)Common.Pack.targets" Condition="Exists('$(MSBuildThisFileDirectory)Common.Pack.targets')" />
 </Project>

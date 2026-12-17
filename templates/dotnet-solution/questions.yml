@@ -44,6 +44,19 @@ solution_format:
     XML solution (.slnx) — recommended: slnx
   default: slnx
 
+target_frameworks:
+  type: str
+  help: >-
+    Target frameworks the repository builds, comma-separated (e.g. net10.0, net11.0, netstandard2.0). Paket restores
+    packages for these alone. Keep net11.0, the framework of every project that names none; a project multi-targets by
+    setting TargetFrameworks.
+  when: "[[ template == 'dotnet-solution' ]]"
+  default: net11.0
+  validator: >-
+    [% set frameworks = target_frameworks.split(',') | map('trim') | list %][% if 'net11.0' not in frameworks
+    %]Keep net11.0 in the list.[% elif '' in frameworks or ' ' in (frameworks | join('')) %]List frameworks
+    separated by commas, such as net10.0, net11.0.[% endif %]
+
 dotnet_sdk_version:
   type: str
   help: Pinned .NET SDK version in global.json.

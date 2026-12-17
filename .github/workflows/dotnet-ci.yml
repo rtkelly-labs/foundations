@@ -42,6 +42,13 @@ on:
         description: Extra arguments for the analyzer build of the whole solution.
         type: string
         default: ""
+      dotnet-version:
+        description: >-
+          More SDKs for the test shards, one per line (actions/setup-dotnet's `dotnet-version`), next to global.json's.
+          A test project that multi-targets runs on every framework it targets, so each needs its runtime: `10.0.x` for
+          one that targets net10.0 as well as net11.0.
+        type: string
+        default: ""
       timeout-minutes:
         description: Timeout for each job.
         type: number
@@ -178,6 +185,7 @@ jobs:
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
           global-json-file: global.json
+          dotnet-version: ${{ inputs.dotnet-version }}
       - name: Cache NuGet packages
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -196,9 +204,9 @@ jobs:
       - name: Build
         run: |
           set -euo pipefail
-          read -ra projects <<< "${PROJECTS}"
-          for project in "${projects[@]}"; do
-            dotnet build "$project" --no-restore -c Release -p:RunAnalyzers=false
+          read -ra paths <<< "${PROJECTS}"
+          for path in "${paths[@]}"; do
+            dotnet build "${path}" --no-restore -c Release -p:RunAnalyzers=false
           done
       # Playwright's browsers are cached on paket.lock, which pins the Playwright version.
       - name: Cache Playwright Chromium
@@ -221,10 +229,10 @@ jobs:
       - name: Test with coverage
         run: |
           set -euo pipefail
-          read -ra projects <<< "${PROJECTS}"
+          read -ra paths <<< "${PROJECTS}"
           read -ra extra <<< "${TEST_ARGS}"
-          for project in "${projects[@]}"; do
-            dotnet test --project "$project" --no-build -c Release --report-trx --coverlet --coverlet-output-format json \
+          for path in "${paths[@]}"; do
+            dotnet test --project "${path}" --no-build -c Release --report-trx --coverlet --coverlet-output-format json \
               "${extra[@]}"
           done
       - name: Upload coverage report

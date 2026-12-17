@@ -6,9 +6,10 @@ through mechanisms it already uses, pinned to one commit, instead of keeping its
 | Path | What it is | How a repo uses it |
 | --- | --- | --- |
 | `dotnet/Common.props` | Shared MSBuild settings: nullable on, warnings as errors, every analyzer on, deterministic builds, isolation from outer checkouts, banned APIs | Imported first from `Directory.Build.props` |
-| `dotnet/Common.Pack.props` | Opt-in NuGet packing & SourceLink defaults | Imported after `Common.props` in packable repos |
+| `dotnet/Common.Pack.props`, `Common.Pack.targets` | Opt-in packing & SourceLink defaults; [NuGet's pack](docs/packing.md) | Imported after `Common.props` in packable repos |
 | `dotnet/Common.Tests.props` | Opt-in test project defaults (MTP, non-packable, test `NoWarn`) | Imported in `tests/Directory.Build.props` |
 | `dotnet/Common.Cli.props` | Opt-in CLI settings: native AOT or ReadyToRun by `CliDistribution`, AOT analyzers, no reflection JSON, invariant globalization | Imported from the CLI's csproj after it sets `CliDistribution` |
+| `dotnet/Common.TargetFramework.targets` | Gives a project that names no framework `net11.0`, after its project file, so `TargetFrameworks` multi-targets | Imported by `Common.props` when the `Build` group lists it |
 | `dotnet/Common.targets` | Sets `PrivateAssets` on Paket's package references after restore | Imported from `Directory.Build.targets` |
 | `dotnet/BannedSymbols.txt` | APIs every repo bans (legacy collections, `Console.Write*`, `Task.Run`, `DateTime.Now`/wall clock) | Added by `Common.props`. A repo adds more in its own root `BannedSymbols.txt` |
 | `dotnet/base-packages.json` | Canonical Paket `Main`-group headers, base package pin policies, coupled pairs, and version floors | Read by `check-conformance.cs` |
@@ -51,6 +52,7 @@ Add a `Build` group to `paket.dependencies` ([auth key](docs/paket-auth.md)). Do
 ```
 group Build
   github rtkelly-labs/foundations:<sha> dotnet/Common.props github
+  github rtkelly-labs/foundations:<sha> dotnet/Common.TargetFramework.targets github
   github rtkelly-labs/foundations:<sha> dotnet/Common.targets github
   github rtkelly-labs/foundations:<sha> dotnet/BannedSymbols.txt github
   github rtkelly-labs/foundations:<sha> dotnet/scripts/coverage-floor.cs github
@@ -108,6 +110,19 @@ The banned list applies only to projects that reference `Microsoft.CodeAnalysis.
 The import is unconditional on purpose. A checkout that skipped `dotnet paket restore` fails at once with the missing
 path, instead of building without the shared settings.
 
+### Multi-targeting
+
+A project builds `net11.0` unless it sets `TargetFramework` or `TargetFrameworks`. To multi-target:
+
+- Set `TargetFrameworks` in the project or a `Directory.Build.props`, such as `netstandard2.0;net10.0;net11.0`.
+- List every framework in the Main group, such as `framework: net10.0, net11.0, netstandard2.0`, and record the same
+  list as `target_frameworks` in `.copier/dotnet-solution.yml`. Paket restores nothing for a framework left out.
+- Pass `dotnet-version: 10.0.x` to the reusable workflow so tests run on net10.0 too.
+
+`check-conformance.cs` fails when the list, the answer and the projects disagree, or when a project sets
+`TargetFrameworks` without `Common.TargetFramework.targets` in the `Build` group: `Common.props` then sets `net11.0`
+itself, overriding it.
+
 ### 3. Call the reusable workflow
 
 ```yaml
@@ -149,6 +164,7 @@ jobs:
 | `shards` | (required) | JSON array of `{shard, projects, playwright?}`. `projects` is space-separated. `playwright: true` installs Chromium after the build |
 | `test-args` | `""` | Extra `dotnet test` arguments. Split on whitespace, never globbed |
 | `analyze-args` | `""` | Extra arguments for the analyzer build, such as `-warnaserror` |
+| `dotnet-version` | `""` | More SDKs for the test shards, one per line, such as `10.0.x` for tests that also target net10.0 |
 | `timeout-minutes` | `10` | Per job |
 | `foundations-path` | `paket-files/build/rtkelly-labs/foundations` | Where Paket restores the files |
 

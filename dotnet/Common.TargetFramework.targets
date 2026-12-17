@@ -1,0 +1,9 @@
+<Project>
+  <!-- Common.props imports this through the SDK's BeforeMicrosoftNETSdkTargets hook: after the project file and every
+       Directory.Build.props, before the SDK reads the target framework. A project that sets neither TargetFramework nor
+       TargetFrameworks gets the shared default, net11.0. One that sets TargetFrameworks multi-targets, and one that sets
+       TargetFramework (netstandard2.0 for a source generator, say) keeps it. -->
+  <PropertyGroup Condition="'$(TargetFramework)' == '' and '$(TargetFrameworks)' == ''">
+    <TargetFramework>$(_CommonTargetFramework)</TargetFramework>
+  </PropertyGroup>
+</Project>
