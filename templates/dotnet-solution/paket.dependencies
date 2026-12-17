@@ -24,7 +24,9 @@ nuget coverlet.MTP ~> 10.1 lowest_matching: false
 
 group Build
   github rtkelly-labs/foundations:[[ foundations_sha ]] dotnet/Common.props github
+  github rtkelly-labs/foundations:[[ foundations_sha ]] dotnet/Common.TargetFramework.targets github
 [% if is_packable %]  github rtkelly-labs/foundations:[[ foundations_sha ]] dotnet/Common.Pack.props github
+  github rtkelly-labs/foundations:[[ foundations_sha ]] dotnet/Common.Pack.targets github
 [% endif %]  github rtkelly-labs/foundations:[[ foundations_sha ]] dotnet/Common.Tests.props github
   github rtkelly-labs/foundations:[[ foundations_sha ]] dotnet/Common.Cli.props github
   github rtkelly-labs/foundations:[[ foundations_sha ]] dotnet/Common.targets github
