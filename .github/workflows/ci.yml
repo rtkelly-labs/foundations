@@ -629,7 +629,8 @@ jobs:
             # Stand in for a pin at this commit: the template pins an older one, whose Common.props has no
             # Common.TargetFramework.targets. Then every project multi-targets from the root props, as README shows.
             build=paket-files/build/rtkelly-labs/foundations
-            cp "${GITHUB_WORKSPACE}/dotnet/Common.props" "${GITHUB_WORKSPACE}/dotnet/Common.TargetFramework.targets" "${build}/dotnet/"
+            cp "${GITHUB_WORKSPACE}/dotnet/Common.props" "${GITHUB_WORKSPACE}/dotnet/Common.TargetFramework.targets" \
+              "${GITHUB_WORKSPACE}/dotnet/Common.targets" "${GITHUB_WORKSPACE}/dotnet/Common.Pack.targets" "${build}/dotnet/"
             sed -i 's#</Project>#  <PropertyGroup>\n    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>\n  </PropertyGroup>\n</Project>#' Directory.Build.props
           fi
           # What each dotnet-library's after-copy message asks for.
@@ -659,6 +660,26 @@ jobs:
           dotnet format SampleApp.slnx --verify-no-changes
           if [ "${DOTNET_ARCHETYPE}" = cli ]; then
             dotnet run --project src/SampleApp -c Release --no-build -- world
+          fi
+          if [ "${TARGET_FRAMEWORKS}" != net11.0 ]; then
+            # Common.Pack.targets: NuGet's pack, not Paket's repack from a nuspec, so a symbols package builds, each
+            # framework gets its own dependency group, and the private analyzer stays out. A .snupkg needs portable PDBs
+            # (Common.props embeds them), and Common.Pack.props packs the root README a real repository has.
+            echo '# SampleApp' > README.md
+            pack() { dotnet pack src/SampleApp -c Release -o "$1" -p:IncludeSymbols=true -p:SymbolPackageFormat=snupkg -p:DebugType=portable; }
+            mv "${build}/dotnet/Common.Pack.targets" "${RUNNER_TEMP}/"
+            if pack "${RUNNER_TEMP}/paket-pack" > "${RUNNER_TEMP}/paket-pack.log" 2>&1 || ! grep -q NU5005 "${RUNNER_TEMP}/paket-pack.log"; then
+              echo "::error::Without Common.Pack.targets, Paket's pack should fail with NU5005; that is why the file exists."
+              exit 1
+            fi
+            mv "${RUNNER_TEMP}/Common.Pack.targets" "${build}/dotnet/"
+            pack "${RUNNER_TEMP}/packages"
+            nuspec="$(unzip -p "${RUNNER_TEMP}"/packages/SampleApp.*.nupkg SampleApp.nuspec)"
+            ls "${RUNNER_TEMP}"/packages/SampleApp.*.snupkg
+            for tfm in net10.0 net11.0; do
+              grep -q "<group targetFramework=\"${tfm}\"" <<< "${nuspec}" || { echo "::error::No ${tfm} dependency group."; exit 1; }
+            done
+            if grep -q BannedApiAnalyzers <<< "${nuspec}"; then echo "::error::The private analyzer is a dependency."; exit 1; fi
           fi
           if [ "${TARGET_FRAMEWORKS}" != net11.0 ]; then
             # Listed only after every restore: Paket cannot fetch it at the template's pin. Conformance reads it.
