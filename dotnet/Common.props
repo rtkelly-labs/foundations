@@ -59,6 +59,9 @@
     <ImportDirectoryPackagesProps>false</ImportDirectoryPackagesProps>
   </PropertyGroup>
   <ItemGroup>
+    <!-- Shared analyzer severities first, then the repo's own overrides. A Build group from before Common.globalconfig
+         existed does not restore it; Exists keeps that pin working until the repo lists it. -->
+    <EditorConfigFiles Include="$(MSBuildThisFileDirectory)Common.globalconfig" Condition="Exists('$(MSBuildThisFileDirectory)Common.globalconfig')" />
     <EditorConfigFiles Include="$(RepoRoot).globalconfig" Condition="'$(RepoRoot)' != '' and Exists('$(RepoRoot).globalconfig')" />
   </ItemGroup>
 

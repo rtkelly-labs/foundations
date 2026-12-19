@@ -1,11 +1,12 @@
 # foundations
 
 Shared build and CI tooling for the rtkelly-labs ecosystem. Today it holds the C# baseline. A repo pulls it in
-through mechanisms it already uses, pinned to one commit, instead of keeping its own copy.
+through mechanisms it already uses, pinned to one commit.
 
 | Path | What it is | How a repo uses it |
 | --- | --- | --- |
 | `dotnet/Common.props` | Shared MSBuild settings: nullable on, warnings as errors, every analyzer on, deterministic builds, isolation from outer checkouts, banned APIs | Imported first from `Directory.Build.props` |
+| `dotnet/Common.globalconfig` | Readonly fields, structs and members analyzer severities (`IDE0044`, `IDE0250`, `IDE0251`) | Added by `Common.props`; override in `.editorconfig` |
 | `dotnet/Common.Pack.props`, `Common.Pack.targets` | Opt-in packing & SourceLink defaults; [NuGet's pack](docs/packing.md) | Imported after `Common.props` in packable repos |
 | `dotnet/Common.Tests.props` | Opt-in test project defaults (MTP, non-packable, test `NoWarn`) | Imported in `tests/Directory.Build.props` |
 | `dotnet/Common.Cli.props` | Opt-in CLI settings: native AOT or ReadyToRun by `CliDistribution`, AOT analyzers, no reflection JSON, invariant globalization | Imported from the CLI's csproj after it sets `CliDistribution` |
@@ -29,7 +30,7 @@ See [VISION.md](VISION.md) for the high-level purpose and boundaries.
 
 ## Scaffolding and evolving repositories with Copier
 
-Each run applies one template, adding to the repository:
+Each run applies one template:
 
 ```sh
 uvx copier copy -d template=repo gh:rtkelly-labs/foundations ./my-repo && cd my-repo
@@ -42,8 +43,7 @@ uvx copier update -a .copier/repo.yml   # one answers file per run
 
 ## Adopting it in a C# repo
 
-Choose one foundations commit and pin its full SHA everywhere below. One SHA per repo keeps the files and the
-workflow in step.
+Choose one commit and pin its full SHA everywhere below, keeping files and workflow in step.
 
 ### 1. Fetch the files with Paket
 
@@ -52,6 +52,7 @@ Add a `Build` group to `paket.dependencies` ([auth key](docs/paket-auth.md)). Do
 ```
 group Build
   github rtkelly-labs/foundations:<sha> dotnet/Common.props github
+  github rtkelly-labs/foundations:<sha> dotnet/Common.globalconfig github
   github rtkelly-labs/foundations:<sha> dotnet/Common.TargetFramework.targets github
   github rtkelly-labs/foundations:<sha> dotnet/Common.targets github
   github rtkelly-labs/foundations:<sha> dotnet/BannedSymbols.txt github
@@ -59,11 +60,13 @@ group Build
   github rtkelly-labs/foundations:<sha> dotnet/scripts/require-jobs-succeeded.cs github
 ```
 
+Older pins skip it until added to `Build`.
+
 Then do three things:
 
 - Run `dotnet paket install`. Only the new `GROUP Build` block should appear in `paket.lock`.
 - Add `paket-files/` to `.gitignore`.
-- Restore with `dotnet paket restore` before anything else evaluates a project. That includes `dotnet restore`, `dotnet build`, `dotnet run` and IDE loads, because `Directory.Build.props` imports the restored files.
+- Restore with `dotnet paket restore` before anything else evaluates a project: `Directory.Build.props` imports the restored files.
 
 ```sh
 dotnet tool restore && dotnet paket restore
@@ -98,17 +101,17 @@ dotnet tool restore && dotnet paket restore
 </Project>
 ```
 
-Keep these files in the repo itself:
+Keep in the repo:
 
 - `global.json`, which the SDK reads before MSBuild runs.
 - `.globalconfig`, which `Common.props` reads from the repo root and which must exist only once.
 - `.editorconfig`.
 
-The banned list applies only to projects that reference `Microsoft.CodeAnalysis.BannedApiAnalyzers`. List it in
-`paket.dependencies` and in each project's `paket.references`.
+The banned list applies only to projects that reference `Microsoft.CodeAnalysis.BannedApiAnalyzers`; list it
+there and in each project's `paket.references`.
 
-The import is unconditional on purpose. A checkout that skipped `dotnet paket restore` fails at once with the missing
-path, instead of building without the shared settings.
+The import is unconditional: a checkout that skipped `dotnet paket restore` fails at once, instead of building
+without the shared settings.
 
 ### Multi-targeting
 
