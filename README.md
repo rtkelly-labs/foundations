@@ -6,7 +6,7 @@ through mechanisms it already uses, pinned to one commit.
 | Path | What it is | How a repo uses it |
 | --- | --- | --- |
 | `dotnet/Common.props` | Shared MSBuild settings: nullable on, warnings as errors, every analyzer on, deterministic builds, isolation from outer checkouts, banned APIs | Imported first from `Directory.Build.props` |
-| `dotnet/Common.globalconfig` | Readonly fields, structs and members analyzer severities (`IDE0044`, `IDE0250`, `IDE0251`) | Added by `Common.props`; override in `.editorconfig` |
+| `dotnet/Common.globalconfig` | Shared analyzer severities: readonly values and unused-code checks | Added by `Common.props`; override in `.editorconfig` |
 | `dotnet/Common.Pack.props`, `Common.Pack.targets` | Opt-in packing & SourceLink defaults; [NuGet's pack](docs/packing.md) | Imported after `Common.props` in packable repos |
 | `dotnet/Common.Tests.props` | Opt-in test project defaults (MTP, non-packable, test `NoWarn`) | Imported in `tests/Directory.Build.props` |
 | `dotnet/Common.Cli.props` | Opt-in CLI settings: native AOT or ReadyToRun by `CliDistribution`, AOT analyzers, no reflection JSON, invariant globalization | Imported from the CLI's csproj after it sets `CliDistribution` |

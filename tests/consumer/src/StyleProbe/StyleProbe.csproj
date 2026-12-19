@@ -1,0 +1,3 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Must fail to build: the shared style rules make an unused expression value an error. -->
+</Project>

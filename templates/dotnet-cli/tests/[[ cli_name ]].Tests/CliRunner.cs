@@ -43,7 +43,7 @@ internal static class CliRunner
         // Output styling must not depend on the runner's own environment.
         foreach (var name in new[] { "NO_COLOR", "FORCE_COLOR", "TERM", "COLUMNS" })
         {
-            start.Environment.Remove(name);
+            _ = start.Environment.Remove(name);
         }
 
         using var process = Process.Start(start) ?? throw new InvalidOperationException($"Could not start {Executable}.");
