@@ -12,6 +12,7 @@
 // Answers come from .copier/*.yml, one file per applied template (repo, dotnet-solution, dotnet-library-<name>,
 // dotnet-cli-<name>, ts-project[-<dir>]), and from the single template's .copier-answers.yml in repositories not yet migrated.
 
+using System.Diagnostics;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Xml;
@@ -180,6 +181,7 @@ if (checkTs)
 }
 
 CheckWorkflowPins(repoDir, findings, observedShas);
+CheckGitPins(repoDir, findings);
 
 var distinctShas = observedShas.Values.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 if (distinctShas.Count > 1)
@@ -1084,7 +1086,7 @@ static void CheckWorkflowPins(string repoDir, List<string> findings, Dictionary<
     {
         var text = File.ReadAllText(file);
         var rel = Path.GetRelativePath(repoDir, file);
-        var matches = Regex.Matches(text, @"uses:\s*rtkelly-labs/foundations/\.github/workflows/[^\s@]+@([^\s#]+)");
+        var matches = Regex.Matches(text, @"uses:\s*rtkelly-labs/foundations/\.github/(?:workflows|actions)/[^\s@]+@([^\s#]+)");
         foreach (Match match in matches)
         {
             var refVal = match.Groups[1].Value.Trim();
@@ -1098,6 +1100,194 @@ static void CheckWorkflowPins(string repoDir, List<string> findings, Dictionary<
             }
         }
     }
+}
+
+static void CheckGitPins(string repoDir, List<string> findings)
+{
+    var manifestPath = Path.Combine(repoDir, "git-pins.json");
+    if (!File.Exists(manifestPath))
+    {
+        return;
+    }
+
+    JsonDocument doc;
+    try
+    {
+        doc = JsonDocument.Parse(File.ReadAllText(manifestPath));
+    }
+    catch (JsonException ex)
+    {
+        findings.Add($"Invalid git-pins.json: {ex.Message}");
+        return;
+    }
+
+    using (doc)
+    {
+        if (!doc.RootElement.TryGetProperty("pins", out var pins) || pins.ValueKind != JsonValueKind.Array)
+        {
+            findings.Add("git-pins.json must contain a top-level 'pins' array.");
+            return;
+        }
+
+        if (pins.GetArrayLength() == 0)
+        {
+            findings.Add("git-pins.json 'pins' array must not be empty.");
+            return;
+        }
+
+        var seenDests = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var fullRepoRoot = Path.GetFullPath(repoDir).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        var index = 0;
+
+        foreach (var pin in pins.EnumerateArray())
+        {
+            index++;
+            if (pin.ValueKind != JsonValueKind.Object)
+            {
+                findings.Add($"git-pins.json pins[{index - 1}] must be an object.");
+                continue;
+            }
+
+            var repo = pin.TryGetProperty("repo", out var repoEl) && repoEl.ValueKind == JsonValueKind.String
+                ? repoEl.GetString()?.Trim()
+                : null;
+            var sha = pin.TryGetProperty("sha", out var shaEl) && shaEl.ValueKind == JsonValueKind.String
+                ? shaEl.GetString()?.Trim()
+                : null;
+            var dest = pin.TryGetProperty("dest", out var destEl) && destEl.ValueKind == JsonValueKind.String
+                ? destEl.GetString()?.Trim()
+                : null;
+
+            var label = !string.IsNullOrEmpty(dest) ? dest : $"pins[{index - 1}]";
+
+            if (string.IsNullOrEmpty(repo))
+            {
+                findings.Add($"git-pins.json pin '{label}' is missing a 'repo' URL.");
+            }
+
+            if (string.IsNullOrEmpty(sha) || !IsFullSha(sha))
+            {
+                findings.Add($"git-pins.json pin '{label}' sha '{sha ?? string.Empty}' must be a full 40-character commit SHA (branches and tags are not allowed).");
+            }
+
+            if (string.IsNullOrEmpty(dest))
+            {
+                findings.Add($"git-pins.json pin '{label}' is missing a 'dest' path.");
+                continue;
+            }
+
+            if (Path.IsPathRooted(dest))
+            {
+                findings.Add($"git-pins.json pin '{dest}' must use a relative destination path.");
+                continue;
+            }
+
+            var normalizedDest = dest.Replace('\\', '/').Trim('/');
+            if (normalizedDest.Length == 0 || normalizedDest.Split('/').Any(static s => s is "." or ".."))
+            {
+                findings.Add($"git-pins.json pin '{dest}' has an invalid destination path.");
+                continue;
+            }
+
+            var fullDest = Path.GetFullPath(Path.Combine(repoDir, normalizedDest));
+            if (!fullDest.StartsWith(fullRepoRoot, StringComparison.OrdinalIgnoreCase))
+            {
+                findings.Add($"git-pins.json pin '{dest}' escapes the repository root.");
+                continue;
+            }
+
+            if (!seenDests.Add(normalizedDest))
+            {
+                findings.Add($"git-pins.json has duplicate destination path '{normalizedDest}'.");
+            }
+
+            if (!IsPathGitIgnored(repoDir, normalizedDest))
+            {
+                findings.Add($"git-pins.json pin destination '{normalizedDest}' must be ignored by .gitignore.");
+            }
+        }
+    }
+}
+
+static bool IsPathGitIgnored(string repoDir, string relativePath)
+{
+    if (Directory.Exists(Path.Combine(repoDir, ".git")) || File.Exists(Path.Combine(repoDir, ".git")))
+    {
+        foreach (var candidate in new[] { relativePath, $"{relativePath}/" })
+        {
+            var psi = new ProcessStartInfo("git")
+            {
+                WorkingDirectory = repoDir,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+            };
+            psi.ArgumentList.Add("check-ignore");
+            psi.ArgumentList.Add("-q");
+            psi.ArgumentList.Add("--no-index");
+            psi.ArgumentList.Add("--");
+            psi.ArgumentList.Add(candidate);
+
+            using var process = Process.Start(psi);
+            if (process is not null)
+            {
+                process.WaitForExit();
+                if (process.ExitCode == 0)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    var gitignorePath = Path.Combine(repoDir, ".gitignore");
+    if (!File.Exists(gitignorePath))
+    {
+        return false;
+    }
+
+    var prefixes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    var parts = relativePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+    for (var i = 0; i < parts.Length; i++)
+    {
+        prefixes.Add(string.Join('/', parts[..(i + 1)]));
+    }
+
+    var ignored = false;
+    foreach (var raw in File.ReadAllLines(gitignorePath))
+    {
+        var line = raw.Trim();
+        if (line.Length == 0 || line.StartsWith('#', StringComparison.Ordinal))
+        {
+            continue;
+        }
+
+        var negated = line.StartsWith('!', StringComparison.Ordinal);
+        if (negated)
+        {
+            line = line[1..].Trim();
+        }
+
+        var pattern = line.TrimStart('/');
+        if (pattern.EndsWith("/**", StringComparison.Ordinal))
+        {
+            pattern = pattern[..^3];
+        }
+        else if (pattern.EndsWith("/*", StringComparison.Ordinal))
+        {
+            pattern = pattern[..^2];
+        }
+
+        pattern = pattern.TrimEnd('/');
+        if (prefixes.Contains(pattern))
+        {
+            ignored = !negated;
+        }
+    }
+
+    return ignored;
 }
 
 static bool IsFullSha(string value) =>

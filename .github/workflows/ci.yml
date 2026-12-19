@@ -900,6 +900,116 @@ jobs:
           go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
           "$(go env GOPATH)/bin/actionlint" "${RUNNER_TEMP}/starter/.github/workflows/cli-sampleapp-cli.yml"
 
+  # Fresh-clone idempotency & zero drift: compose a repository with Copier, commit the fresh clone, then run
+  # git-restore.cs on a sample git-pins.json, dotnet format --verify-no-changes, check-conformance.cs
+  # --require-answers, and a second Copier update pass. Any file diff or untracked file fails the job.
+  template-idempotency:
+    name: template-idempotency
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      DOTNET_NOLOGO: "true"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+      SHA: 05bdc4b48d4e2dbd08680e76d7c700634e2baeb6
+      PIN_SHA: f9f137076dcea584f3c1e533b4d33be0926512f6
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          global-json-file: tests/consumer/global.json
+      - name: Install Copier
+        run: python3 -m pip install --user copier==9.19.1
+      - name: Scaffold fresh clone and commit baseline
+        run: |
+          set -euo pipefail
+          out="${RUNNER_TEMP}/idempotent"
+          copy() { ~/.local/bin/copier copy --quiet --defaults --vcs-ref HEAD "$@" . "${out}"; }
+          copy -d template=repo -d project_name=SampleApp -d stack=dotnet -d foundations_sha="${SHA}" \
+            -d ci_test_projects=tests/SampleApp.Tests/SampleApp.Tests.csproj
+          copy --data-file "${out}/.copier/repo.yml" -d template=dotnet-solution
+          copy --data-file "${out}/.copier/dotnet-solution.yml" -d template=dotnet-library
+          cat > "${out}/.gitignore" <<'EOF'
+          bin/
+          obj/
+          paket-files/
+          .pins/
+          EOF
+          cat > "${out}/git-pins.json" <<EOF
+          {
+            "pins": [
+              {
+                "repo": "https://github.com/rtkelly-labs/foundations.git",
+                "sha": "${PIN_SHA}",
+                "paths": ["dotnet"],
+                "dest": ".pins/foundations"
+              }
+            ]
+          }
+          EOF
+          (
+            cd "${out}"
+            dotnet tool restore
+            dotnet paket install
+            dotnet sln SampleApp.slnx add -s src src/SampleApp/SampleApp.csproj
+            dotnet sln SampleApp.slnx add -s tests tests/SampleApp.Tests/SampleApp.Tests.csproj
+            dotnet restore SampleApp.slnx
+            git init -q
+            git add -A
+            git -c user.name=ci -c user.email=ci@example.invalid commit -qm "chore: initial scaffold"
+          )
+      - name: Run git-restore.cs on sample git-pins.json (cold and warm)
+        working-directory: ${{ runner.temp }}/idempotent
+        run: |
+          set -euo pipefail
+          dotnet run "${GITHUB_WORKSPACE}/dotnet/scripts/git-restore.cs" -- --manifest git-pins.json
+          test -f .pins/foundations/dotnet/Common.props
+          warm="$(dotnet run "${GITHUB_WORKSPACE}/dotnet/scripts/git-restore.cs" -- --manifest git-pins.json)"
+          echo "${warm}"
+          grep -qF "Up to date: .pins/foundations" <<< "${warm}"
+      - name: Verify dotnet format reports no changes
+        working-directory: ${{ runner.temp }}/idempotent
+        run: dotnet format SampleApp.slnx --no-restore --verify-no-changes
+      - name: Verify conformance and git-pins.json rules
+        run: |
+          set -euo pipefail
+          out="${RUNNER_TEMP}/idempotent"
+          dotnet run dotnet/scripts/check-conformance.cs -- --repo "${out}" --require-answers --expected-sha "${SHA}" \
+            --base-packages dotnet/base-packages.json
+          expect_fail() {
+            local dir="$1" finding="$2" code=0
+            dotnet run dotnet/scripts/check-conformance.cs -- --repo "${dir}" --require-answers --expected-sha "${SHA}" \
+              --base-packages dotnet/base-packages.json > "${dir}.log" 2>&1 || code=$?
+            cat "${dir}.log"
+            [ "${code}" -eq 1 ] || { echo "::error::$(basename "${dir}"): expected exit 1, got ${code}."; exit 1; }
+            grep -qF "${finding}" "${dir}.log" || { echo "::error::$(basename "${dir}"): no finding: ${finding}"; exit 1; }
+          }
+          bad_sha="${RUNNER_TEMP}/idempotent-bad-sha"
+          cp -R "${out}" "${bad_sha}"
+          sed -i "s/${PIN_SHA}/main/" "${bad_sha}/git-pins.json"
+          expect_fail "${bad_sha}" "must be a full 40-character commit SHA"
+          unignored="${RUNNER_TEMP}/idempotent-unignored"
+          cp -R "${out}" "${unignored}"
+          sed -i '/^\.pins\/$/d' "${unignored}/.gitignore"
+          expect_fail "${unignored}" "must be ignored by .gitignore"
+      - name: Run second Copier update pass and assert zero drift
+        working-directory: ${{ runner.temp }}/idempotent
+        run: |
+          set -euo pipefail
+          for answers in .copier/*.yml; do
+            ~/.local/bin/copier update --quiet --defaults --vcs-ref HEAD -a "${answers}"
+          done
+          git diff --exit-code
+          git diff --cached --exit-code
+          if [[ -n "$(git status --porcelain)" ]]; then
+            git status --porcelain
+            echo "::error::Fresh clone drifted after git-restore, format check, conformance check, and second Copier pass."
+            exit 1
+          fi
+
   # Squash merges take the pull request title as the commit subject, so it follows Conventional Commits.
   pr-title:
     name: pr-title

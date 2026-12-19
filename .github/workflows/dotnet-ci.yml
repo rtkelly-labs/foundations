@@ -78,6 +78,7 @@ jobs:
     env:
       SOLUTION: ${{ inputs.solution }}
       ANALYZE_ARGS: ${{ inputs.analyze-args }}
+      FOUNDATIONS: ${{ inputs.foundations-path }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -91,13 +92,41 @@ jobs:
           path: ~/.nuget/packages
           key: nuget-${{ runner.os }}-${{ hashFiles('paket.lock', '**/*.csproj', 'global.json') }}
       # Directory.Build.props imports files Paket restores, so Paket runs before MSBuild evaluates any project.
-      - name: Restore
+      - name: Restore Paket
         run: |
           set -euo pipefail
           dotnet tool restore
           dotnet paket config add-token github "${PAKET_GITHUB_TOKEN}"
           dotnet paket restore
-          dotnet restore "${SOLUTION}"
+      - name: Resolve git-pins destinations
+        if: hashFiles('git-pins.json') != ''
+        id: git-pins
+        run: |
+          set -euo pipefail
+          {
+            echo "paths<<EOF"
+            jq -r '.pins[].dest' git-pins.json
+            echo "EOF"
+          } >> "${GITHUB_OUTPUT}"
+      - name: Cache pinned git checkouts
+        if: hashFiles('git-pins.json') != ''
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.git-pins.outputs.paths }}
+          key: git-pins-${{ runner.os }}-${{ hashFiles('git-pins.json') }}
+      - name: Restore pinned git dependencies
+        if: hashFiles('git-pins.json') != ''
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          foundations="${FOUNDATIONS}"
+          if [ ! -f "${foundations}/dotnet/scripts/git-restore.cs" ] && [ -f "paket-files/build/rtkelly-labs/foundations/dotnet/scripts/git-restore.cs" ]; then
+            foundations="paket-files/build/rtkelly-labs/foundations"
+          fi
+          dotnet run "${foundations}/dotnet/scripts/git-restore.cs" -- --manifest git-pins.json
+      - name: Restore solution
+        run: dotnet restore "${SOLUTION}"
       - name: Build with analyzers
         run: |
           set -euo pipefail
@@ -114,6 +143,7 @@ jobs:
       contents: read
     env:
       SOLUTION: ${{ inputs.solution }}
+      FOUNDATIONS: ${{ inputs.foundations-path }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -127,13 +157,41 @@ jobs:
         with:
           path: ~/.nuget/packages
           key: nuget-${{ runner.os }}-${{ hashFiles('paket.lock', '**/*.csproj', 'global.json') }}
-      - name: Restore
+      - name: Restore Paket
         run: |
           set -euo pipefail
           dotnet tool restore
           dotnet paket config add-token github "${PAKET_GITHUB_TOKEN}"
           dotnet paket restore
-          dotnet restore "${SOLUTION}"
+      - name: Resolve git-pins destinations
+        if: hashFiles('git-pins.json') != ''
+        id: git-pins
+        run: |
+          set -euo pipefail
+          {
+            echo "paths<<EOF"
+            jq -r '.pins[].dest' git-pins.json
+            echo "EOF"
+          } >> "${GITHUB_OUTPUT}"
+      - name: Cache pinned git checkouts
+        if: hashFiles('git-pins.json') != ''
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.git-pins.outputs.paths }}
+          key: git-pins-${{ runner.os }}-${{ hashFiles('git-pins.json') }}
+      - name: Restore pinned git dependencies
+        if: hashFiles('git-pins.json') != ''
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          foundations="${FOUNDATIONS}"
+          if [ ! -f "${foundations}/dotnet/scripts/git-restore.cs" ] && [ -f "paket-files/build/rtkelly-labs/foundations/dotnet/scripts/git-restore.cs" ]; then
+            foundations="paket-files/build/rtkelly-labs/foundations"
+          fi
+          dotnet run "${foundations}/dotnet/scripts/git-restore.cs" -- --manifest git-pins.json
+      - name: Restore solution
+        run: dotnet restore "${SOLUTION}"
       - name: Format changed files
         env:
           EVENT: ${{ github.event_name }}
@@ -173,6 +231,7 @@ jobs:
     env:
       PROJECTS: ${{ matrix.projects }}
       TEST_ARGS: ${{ inputs.test-args }}
+      FOUNDATIONS: ${{ inputs.foundations-path }}
     strategy:
       fail-fast: false
       matrix:
@@ -190,15 +249,43 @@ jobs:
         with:
           path: ~/.nuget/packages
           key: nuget-${{ runner.os }}-${{ hashFiles('paket.lock', '**/*.csproj', 'global.json') }}
-      - name: Restore
-        env:
-          SOLUTION: ${{ inputs.solution }}
+      - name: Restore Paket
         run: |
           set -euo pipefail
           dotnet tool restore
           dotnet paket config add-token github "${PAKET_GITHUB_TOKEN}"
           dotnet paket restore
-          dotnet restore "${SOLUTION}"
+      - name: Resolve git-pins destinations
+        if: hashFiles('git-pins.json') != ''
+        id: git-pins
+        run: |
+          set -euo pipefail
+          {
+            echo "paths<<EOF"
+            jq -r '.pins[].dest' git-pins.json
+            echo "EOF"
+          } >> "${GITHUB_OUTPUT}"
+      - name: Cache pinned git checkouts
+        if: hashFiles('git-pins.json') != ''
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.git-pins.outputs.paths }}
+          key: git-pins-${{ runner.os }}-${{ hashFiles('git-pins.json') }}
+      - name: Restore pinned git dependencies
+        if: hashFiles('git-pins.json') != ''
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          foundations="${FOUNDATIONS}"
+          if [ ! -f "${foundations}/dotnet/scripts/git-restore.cs" ] && [ -f "paket-files/build/rtkelly-labs/foundations/dotnet/scripts/git-restore.cs" ]; then
+            foundations="paket-files/build/rtkelly-labs/foundations"
+          fi
+          dotnet run "${foundations}/dotnet/scripts/git-restore.cs" -- --manifest git-pins.json
+      - name: Restore solution
+        env:
+          SOLUTION: ${{ inputs.solution }}
+        run: dotnet restore "${SOLUTION}"
       # Analyzers run once in `analyze`; the shards skip them.
       - name: Build
         run: |
