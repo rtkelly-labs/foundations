@@ -1,7 +1,7 @@
 <Project>
   <!-- Opt-in NuGet packing and SourceLink settings. Import after Common.props in repositories that publish packages:
 
-         <Import Project="$(MSBuildThisFileDirectory)paket-files/build/rtkelly-labs/foundations/dotnet/Common.Pack.props" />
+         <Import Project="$(MSBuildThisFileDirectory)paket-files/build/github.com/rtkelly-labs/foundations/dotnet/Common.Pack.props" />
 
        Each packable project still sets <IsPackable>true</IsPackable> explicitly so test and internal projects stay
        non-packable by default. -->

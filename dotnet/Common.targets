@@ -1,7 +1,7 @@
 <Project>
   <!-- Import it from the repo's Directory.Build.targets:
 
-         <Import Project="$(MSBuildThisFileDirectory)paket-files/build/rtkelly-labs/foundations/dotnet/Common.targets" />
+         <Import Project="$(MSBuildThisFileDirectory)paket-files/build/github.com/rtkelly-labs/foundations/dotnet/Common.targets" />
 
        Paket's paket.references has no PrivateAssets flag, and PaketRestore adds the PackageReference items while restore
        runs, so an item set at evaluation time cannot reach them. This sets the flag right after it runs.

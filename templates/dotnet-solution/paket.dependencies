@@ -23,16 +23,4 @@ nuget coverlet.MTP ~> 10.1 lowest_matching: false
 // Repo-specific dependencies below (never touched by foundations).
 
 group Build
-  github rtkelly-labs/foundations:[[ foundations_sha ]] dotnet/Common.props github
-  github rtkelly-labs/foundations:[[ foundations_sha ]] dotnet/Common.TargetFramework.targets github
-[% if is_packable %]  github rtkelly-labs/foundations:[[ foundations_sha ]] dotnet/Common.Pack.props github
-  github rtkelly-labs/foundations:[[ foundations_sha ]] dotnet/Common.Pack.targets github
-[% endif %]  github rtkelly-labs/foundations:[[ foundations_sha ]] dotnet/Common.Tests.props github
-  github rtkelly-labs/foundations:[[ foundations_sha ]] dotnet/Common.Cli.props github
-  github rtkelly-labs/foundations:[[ foundations_sha ]] dotnet/Common.targets github
-  github rtkelly-labs/foundations:[[ foundations_sha ]] dotnet/BannedSymbols.txt github
-  github rtkelly-labs/foundations:[[ foundations_sha ]] dotnet/base-packages.json github
-  github rtkelly-labs/foundations:[[ foundations_sha ]] dotnet/scripts/cli-matrix.cs github
-  github rtkelly-labs/foundations:[[ foundations_sha ]] dotnet/scripts/coverage-floor.cs github
-  github rtkelly-labs/foundations:[[ foundations_sha ]] dotnet/scripts/require-jobs-succeeded.cs github
-  github rtkelly-labs/foundations:[[ foundations_sha ]] dotnet/scripts/check-conformance.cs github
+  git https://github.com/rtkelly-labs/foundations.git [[ foundations_sha ]]

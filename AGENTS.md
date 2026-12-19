@@ -1,6 +1,6 @@
 # foundations
 
-Shared build and CI tooling, consumed by pinned commit SHA: C# files through Paket `github` dependencies, and the
+Shared build and CI tooling, consumed by pinned commit SHA: C# files through a Paket `git` dependency, and the
 reusable workflow through `uses:`. README.md is the consumer contract.
 
 - Everything here is public. Keep it generic, and never name a consuming repo, a person, an email address or private data.

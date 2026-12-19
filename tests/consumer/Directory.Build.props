@@ -1,5 +1,5 @@
 <Project>
-  <!-- A consumer as Paket lays it out would import paket-files/build/rtkelly-labs/foundations/dotnet/Common.props. -->
+  <!-- A consumer as Paket lays it out would import paket-files/build/github.com/rtkelly-labs/foundations/dotnet/Common.props. -->
   <Import Project="$(MSBuildThisFileDirectory)../../dotnet/Common.props" />
   <PropertyGroup>
     <CoverageFloor>82</CoverageFloor>

@@ -1,6 +1,6 @@
 <Project>
-  <Import Project="$(MSBuildThisFileDirectory)paket-files/build/rtkelly-labs/foundations/dotnet/Common.props" />
-[% if is_packable %]  <Import Project="$(MSBuildThisFileDirectory)paket-files/build/rtkelly-labs/foundations/dotnet/Common.Pack.props" />
+  <Import Project="$(MSBuildThisFileDirectory)paket-files/build/github.com/rtkelly-labs/foundations/dotnet/Common.props" />
+[% if is_packable %]  <Import Project="$(MSBuildThisFileDirectory)paket-files/build/github.com/rtkelly-labs/foundations/dotnet/Common.Pack.props" />
 [% endif %]
   <!-- The coverage ratchet reads these literally from this file. -->
   <PropertyGroup>

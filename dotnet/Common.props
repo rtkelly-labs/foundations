@@ -2,7 +2,7 @@
   <!-- Shared build settings for C# repos. Import it first from the repo's Directory.Build.props; anything set after the
        import overrides it:
 
-         <Import Project="$(MSBuildThisFileDirectory)paket-files/build/rtkelly-labs/foundations/dotnet/Common.props" />
+         <Import Project="$(MSBuildThisFileDirectory)paket-files/build/github.com/rtkelly-labs/foundations/dotnet/Common.props" />
 
        The bar: nullable on, warnings are errors, every analyzer on, deterministic builds. -->
   <PropertyGroup>

@@ -52,7 +52,7 @@ _message_after_copy: |
 
     uvx copier update --defaults -a .copier/dotnet-solution.yml -d target_frameworks='<current list>, netstandard2.0'
   [% endif %][% endif %][% if template == 'dotnet-cli' %]
-  Add the CLI packages and shared CLI files to Paket, the projects to the solution, and the tests to CI
+  Add the CLI packages to Paket, the projects to the solution, and the tests to CI
   (check-conformance.cs fails until all three are done). Commit this run first, then:
 
     uvx copier update --defaults -a .copier/dotnet-solution.yml -d solution_cli_packages=true

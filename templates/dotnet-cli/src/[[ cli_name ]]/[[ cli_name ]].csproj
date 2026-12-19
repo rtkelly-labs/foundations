@@ -19,5 +19,5 @@
   </ItemGroup>
 
   <!-- After CliDistribution is set, so the shared settings can read it. -->
-  <Import Project="$(RepoRoot)paket-files/build/rtkelly-labs/foundations/dotnet/Common.Cli.props" />
+  <Import Project="$(RepoRoot)paket-files/build/github.com/rtkelly-labs/foundations/dotnet/Common.Cli.props" />
 </Project>
