@@ -100,6 +100,16 @@ jobs:
             echo "::error::A failed job passed the gate."
             exit 1
           fi
+      - name: All shared scripts build cleanly under consumer settings
+        run: |
+          set -euo pipefail
+          stage="paket-files/build/github.com/rtkelly-labs/foundations/dotnet/scripts"
+          mkdir -p "${stage}"
+          cp ../../dotnet/scripts/*.cs "${stage}/"
+          for script in "${stage}"/*.cs; do
+            echo "Building ${script}..."
+            dotnet build "${script}"
+          done
 
   # Common.Cli.props: a CLI on the shared stack publishes as native AOT with zero trim or AOT warnings and passes its
   # tests in memory and as a binary. Code that is not AOT-safe fails the build (analyzers), the publish (the native

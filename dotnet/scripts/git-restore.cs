@@ -65,9 +65,7 @@ if (manifestPath is not null)
     baseDir = Path.GetDirectoryName(fullManifestPath) ?? Directory.GetCurrentDirectory();
     try
     {
-        var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
-        var manifest = JsonSerializer.Deserialize<GitPinManifest>(File.ReadAllText(fullManifestPath), options);
-        pins = manifest?.Pins ?? [];
+        pins = ReadManifestPins(File.ReadAllText(fullManifestPath));
     }
     catch (JsonException ex)
     {
@@ -110,7 +108,7 @@ foreach (var pin in pins)
         return 1;
     }
 
-    var sha = (pin.Sha ?? string.Empty).Trim().ToLowerInvariant();
+    var sha = new string((pin.Sha ?? string.Empty).Trim().Select(char.ToLowerInvariant).ToArray());
     if (!shaPattern.IsMatch(sha))
     {
         Console.Error.WriteLine($"Pin '{pin.Dest}' must use a full 40-character hex commit SHA (got '{pin.Sha ?? string.Empty}').");
@@ -212,40 +210,40 @@ static bool IsUpToDate(string dest, string repo, string sha, string[] paths)
 
 static void RestorePin(string dest, string repo, string sha, string[] paths, string? token)
 {
-    Directory.CreateDirectory(dest);
+    _ = Directory.CreateDirectory(dest);
 
     if (!Directory.Exists(Path.Combine(dest, ".git")))
     {
-        RunGit(dest, ["init", "-q"]);
+        _ = RunGit(dest, ["init", "-q"]);
     }
 
-    RunGit(dest, ["config", "core.autocrlf", "false"]);
-    RunGit(dest, ["config", "core.eol", "lf"]);
-    RunGit(dest, ["config", "advice.detachedHead", "false"]);
+    _ = RunGit(dest, ["config", "core.autocrlf", "false"]);
+    _ = RunGit(dest, ["config", "core.eol", "lf"]);
+    _ = RunGit(dest, ["config", "advice.detachedHead", "false"]);
 
     var (urlCode, _, _) = RunGit(dest, ["remote", "get-url", "origin"], allowFailure: true);
     if (urlCode == 0)
     {
-        RunGit(dest, ["remote", "set-url", "origin", repo]);
+        _ = RunGit(dest, ["remote", "set-url", "origin", repo]);
     }
     else
     {
-        RunGit(dest, ["remote", "add", "origin", repo]);
+        _ = RunGit(dest, ["remote", "add", "origin", repo]);
     }
 
     if (paths.Length > 0)
     {
-        RunGit(dest, ["sparse-checkout", "init", "--cone"]);
-        RunGit(dest, ["sparse-checkout", "set", "--", .. paths]);
+        _ = RunGit(dest, ["sparse-checkout", "init", "--cone"]);
+        _ = RunGit(dest, ["sparse-checkout", "set", "--", .. paths]);
     }
     else
     {
-        RunGit(dest, ["sparse-checkout", "disable"], allowFailure: true);
+        _ = RunGit(dest, ["sparse-checkout", "disable"], allowFailure: true);
     }
 
     var authEnv = BuildAuthEnv(repo, token);
-    RunGit(dest, ["fetch", "-q", "--depth", "1", "--filter=blob:none", "origin", sha], extraEnv: authEnv);
-    RunGit(dest, ["checkout", "-q", "--force", "FETCH_HEAD"], extraEnv: authEnv);
+    _ = RunGit(dest, ["fetch", "-q", "--depth", "1", "--filter=blob:none", "origin", sha], extraEnv: authEnv);
+    _ = RunGit(dest, ["checkout", "-q", "--force", "FETCH_HEAD"], extraEnv: authEnv);
 
     var (_, verified, _) = RunGit(dest, ["rev-parse", "--verify", "HEAD"]);
     if (!string.Equals(verified.Trim(), sha, StringComparison.OrdinalIgnoreCase))
@@ -310,5 +308,52 @@ static (int ExitCode, string StdOut, string StdErr) RunGit(
     return (process.ExitCode, stdout, stderr);
 }
 
-sealed record GitPinManifest(List<GitPin>? Pins);
+static List<GitPin> ReadManifestPins(string json)
+{
+    using var doc = JsonDocument.Parse(json);
+    if (doc.RootElement.ValueKind != JsonValueKind.Object
+        || !TryGetPropertyIgnoreCase(doc.RootElement, "pins", out var pinsEl)
+        || pinsEl.ValueKind != JsonValueKind.Array)
+    {
+        return [];
+    }
+
+    var result = new List<GitPin>();
+    foreach (var el in pinsEl.EnumerateArray())
+    {
+        if (el.ValueKind != JsonValueKind.Object)
+        {
+            continue;
+        }
+
+        var repo = TryGetPropertyIgnoreCase(el, "repo", out var r) && r.ValueKind == JsonValueKind.String ? r.GetString() : null;
+        var sha = TryGetPropertyIgnoreCase(el, "sha", out var s) && s.ValueKind == JsonValueKind.String ? s.GetString() : null;
+        var dest = TryGetPropertyIgnoreCase(el, "dest", out var d) && d.ValueKind == JsonValueKind.String ? d.GetString() : null;
+        List<string>? paths = null;
+        if (TryGetPropertyIgnoreCase(el, "paths", out var p) && p.ValueKind == JsonValueKind.Array)
+        {
+            paths = [.. p.EnumerateArray().Where(static x => x.ValueKind == JsonValueKind.String).Select(static x => x.GetString()!)];
+        }
+
+        result.Add(new GitPin(repo, sha, paths, dest));
+    }
+
+    return result;
+}
+
+static bool TryGetPropertyIgnoreCase(JsonElement obj, string name, out JsonElement value)
+{
+    foreach (var prop in obj.EnumerateObject())
+    {
+        if (string.Equals(prop.Name, name, StringComparison.OrdinalIgnoreCase))
+        {
+            value = prop.Value;
+            return true;
+        }
+    }
+
+    value = default;
+    return false;
+}
+
 sealed record GitPin(string? Repo, string? Sha, List<string>? Paths, string? Dest);

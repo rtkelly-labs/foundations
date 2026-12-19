@@ -44,7 +44,7 @@ for (var i = 0; i < args.Length; i++)
             Console.WriteLine("usage: docs-check.cs [<repo root>] [--strict] [--github] [--config <path>]");
             return 0;
         default:
-            if (args[i].StartsWith('-') || root is not null)
+            if (args[i].StartsWith('-', StringComparison.Ordinal) || root is not null)
             {
                 Console.Error.WriteLine($"docs-check: unexpected argument '{args[i]}'");
                 return 2;
@@ -127,18 +127,18 @@ foreach (var file in files)
 void CheckLink(string file, int line, string target)
 {
     target = target.Trim('<', '>');
-    if (target.Length == 0 || target.StartsWith('#') || Rules.Scheme().IsMatch(target) || target.StartsWith("//", StringComparison.Ordinal))
+    if (target.Length == 0 || target.StartsWith('#', StringComparison.Ordinal) || Rules.Scheme().IsMatch(target) || target.StartsWith("//", StringComparison.Ordinal))
     {
         return;
     }
 
     var path = Uri.UnescapeDataString(target.Split('#', '?')[0]);
-    if (path.Length == 0 || path.StartsWith('/') || path.Contains('{') || path.Contains('$'))
+    if (path.Length == 0 || path.StartsWith('/', StringComparison.Ordinal) || path.Contains('{', StringComparison.Ordinal) || path.Contains('$', StringComparison.Ordinal))
     {
         return; // site routes and templated links
     }
 
-    if (path.StartsWith('~'))
+    if (path.StartsWith('~', StringComparison.Ordinal))
     {
         findings.Add(new(file, line, "DC001", Severity.Error, $"link leaves the repository: {target}; link another repository by its https URL"));
         return;
@@ -160,10 +160,10 @@ var workspace = Environment.GetEnvironmentVariable("GITHUB_WORKSPACE") is { Leng
 foreach (var f in findings.OrderBy(f => f.Path, StringComparer.Ordinal).ThenBy(f => f.Line))
 {
     var at = f.Line > 0 ? $"{f.Path}:{f.Line}" : f.Path;
-    Console.WriteLine($"{at}: {f.Rule} {f.Severity.ToString().ToLowerInvariant()}: {f.Message}");
+    var kind = f.Severity == Severity.Error ? "error" : "warning";
+    Console.WriteLine($"{at}: {f.Rule} {kind}: {f.Message}");
     if (github)
     {
-        var kind = f.Severity == Severity.Error ? "error" : "warning";
         var annotated = Path.GetRelativePath(workspace, Path.Join(root, f.Path)).Replace('\\', '/');
         Console.WriteLine($"::{kind} file={annotated},line={Math.Max(f.Line, 1)},title={f.Rule}::{f.Message}");
     }
