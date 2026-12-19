@@ -42,6 +42,21 @@ jobs:
           global-json-file: tests/consumer/global.json
       - name: Build with the shared settings
         run: dotnet build src/Smoke -c Release
+      - name: The shared analyzer baseline makes readonly violations build errors
+        run: |
+          set -euo pipefail
+          log="${RUNNER_TEMP}/readonly.log"
+          if dotnet build src/ReadonlyProbe -c Release > "${log}" 2>&1; then
+            echo "::error::ReadonlyProbe built despite analyzer violations."
+            exit 1
+          fi
+          codes="$(grep -oE 'error IDE[0-9]+' "${log}" | sort -u | tr '\n' ' ')"
+          echo "Errors: ${codes}"
+          if [ "${codes}" != "error IDE0044 error IDE0250 error IDE0251 " ]; then
+            cat "${log}"
+            echo "::error::Expected exactly IDE0044, IDE0250 and IDE0251, got: ${codes}"
+            exit 1
+          fi
       - name: The coverage ratchet holds a floor coverage supports
         run: dotnet run ../../dotnet/scripts/coverage-floor.cs -- coverage/coverage.a.json coverage/coverage.b.json
       - name: The coverage ratchet rejects a floor above coverage

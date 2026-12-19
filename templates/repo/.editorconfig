@@ -78,11 +78,16 @@ csharp_space_before_semicolon_in_for_statement = false
 csharp_space_after_semicolon_in_for_statement = true
 
 # Cleanliness and dead-code prevention
+dotnet_diagnostic.IDE0044.severity = warning
 dotnet_diagnostic.IDE0051.severity = warning
 dotnet_diagnostic.IDE0052.severity = warning
 dotnet_diagnostic.IDE0059.severity = warning
 dotnet_diagnostic.IDE0060.severity = suggestion
 dotnet_diagnostic.IDE0079.severity = warning
+
+# Readonly values: fields, structs and members stay readonly where they can.
+dotnet_diagnostic.IDE0250.severity = warning
+dotnet_diagnostic.IDE0251.severity = warning
 
 # Naming Conventions
 dotnet_naming_rule.constants_should_be_pascal_case.severity = suggestion

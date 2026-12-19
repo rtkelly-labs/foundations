@@ -1,0 +1,7 @@
+is_global = true
+
+# Shared C# analyzers that narrow the ordinary path: values stay readonly where they can. A repository may
+# override a rule in its own .editorconfig, saying why in the entry.
+dotnet_diagnostic.IDE0044.severity = warning
+dotnet_diagnostic.IDE0250.severity = warning
+dotnet_diagnostic.IDE0251.severity = warning
