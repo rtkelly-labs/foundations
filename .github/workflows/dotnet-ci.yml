@@ -120,11 +120,11 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          foundations="${FOUNDATIONS}"
-          if [ ! -f "${foundations}/dotnet/scripts/git-restore.cs" ] && [ -f "paket-files/build/rtkelly-labs/foundations/dotnet/scripts/git-restore.cs" ]; then
-            foundations="paket-files/build/rtkelly-labs/foundations"
+          foundations_dir="${FOUNDATIONS}"
+          if [ ! -f "${foundations_dir}/dotnet/scripts/git-restore.cs" ] && [ -f "paket-files/build/rtkelly-labs/foundations/dotnet/scripts/git-restore.cs" ]; then
+            foundations_dir="paket-files/build/rtkelly-labs/foundations"
           fi
-          dotnet run "${foundations}/dotnet/scripts/git-restore.cs" -- --manifest git-pins.json
+          dotnet run "${foundations_dir}/dotnet/scripts/git-restore.cs" -- --manifest git-pins.json
       - name: Restore solution
         run: dotnet restore "${SOLUTION}"
       - name: Build with analyzers
@@ -185,11 +185,11 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          foundations="${FOUNDATIONS}"
-          if [ ! -f "${foundations}/dotnet/scripts/git-restore.cs" ] && [ -f "paket-files/build/rtkelly-labs/foundations/dotnet/scripts/git-restore.cs" ]; then
-            foundations="paket-files/build/rtkelly-labs/foundations"
+          foundations_dir="${FOUNDATIONS}"
+          if [ ! -f "${foundations_dir}/dotnet/scripts/git-restore.cs" ] && [ -f "paket-files/build/rtkelly-labs/foundations/dotnet/scripts/git-restore.cs" ]; then
+            foundations_dir="paket-files/build/rtkelly-labs/foundations"
           fi
-          dotnet run "${foundations}/dotnet/scripts/git-restore.cs" -- --manifest git-pins.json
+          dotnet run "${foundations_dir}/dotnet/scripts/git-restore.cs" -- --manifest git-pins.json
       - name: Restore solution
         run: dotnet restore "${SOLUTION}"
       - name: Format changed files
@@ -277,11 +277,11 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          foundations="${FOUNDATIONS}"
-          if [ ! -f "${foundations}/dotnet/scripts/git-restore.cs" ] && [ -f "paket-files/build/rtkelly-labs/foundations/dotnet/scripts/git-restore.cs" ]; then
-            foundations="paket-files/build/rtkelly-labs/foundations"
+          foundations_dir="${FOUNDATIONS}"
+          if [ ! -f "${foundations_dir}/dotnet/scripts/git-restore.cs" ] && [ -f "paket-files/build/rtkelly-labs/foundations/dotnet/scripts/git-restore.cs" ]; then
+            foundations_dir="paket-files/build/rtkelly-labs/foundations"
           fi
-          dotnet run "${foundations}/dotnet/scripts/git-restore.cs" -- --manifest git-pins.json
+          dotnet run "${foundations_dir}/dotnet/scripts/git-restore.cs" -- --manifest git-pins.json
       - name: Restore solution
         env:
           SOLUTION: ${{ inputs.solution }}

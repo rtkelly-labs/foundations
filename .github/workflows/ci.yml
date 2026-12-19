@@ -917,6 +917,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
@@ -926,6 +927,7 @@ jobs:
       - name: Scaffold fresh clone and commit baseline
         run: |
           set -euo pipefail
+          git checkout -B ci-template-head
           out="${RUNNER_TEMP}/idempotent"
           copy() { ~/.local/bin/copier copy --quiet --defaults --vcs-ref HEAD "$@" . "${out}"; }
           copy -d template=repo -d project_name=SampleApp -d stack=dotnet -d foundations_sha="${SHA}" \
