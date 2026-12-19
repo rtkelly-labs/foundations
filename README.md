@@ -47,20 +47,14 @@ Choose one commit and pin its full SHA everywhere below, keeping files and workf
 
 ### 1. Fetch the files with Paket
 
-Add a `Build` group to `paket.dependencies` ([auth key](docs/paket-auth.md)). Do not add `source` or `nuget` lines to it.
+Add a `Build` group to `paket.dependencies` with a single `git` pin. Do not add `source` or `nuget` lines to it.
 
 ```
 group Build
-  github rtkelly-labs/foundations:<sha> dotnet/Common.props github
-  github rtkelly-labs/foundations:<sha> dotnet/Common.globalconfig github
-  github rtkelly-labs/foundations:<sha> dotnet/Common.TargetFramework.targets github
-  github rtkelly-labs/foundations:<sha> dotnet/Common.targets github
-  github rtkelly-labs/foundations:<sha> dotnet/BannedSymbols.txt github
-  github rtkelly-labs/foundations:<sha> dotnet/scripts/coverage-floor.cs github
-  github rtkelly-labs/foundations:<sha> dotnet/scripts/require-jobs-succeeded.cs github
+  git https://github.com/rtkelly-labs/foundations.git <sha>
 ```
 
-Older pins skip it until added to `Build`.
+Paket clones the public repository into `paket-files/build/github.com/rtkelly-labs/foundations/` without a token (legacy `github` pins need an [auth key](docs/paket-auth.md)).
 
 Then do three things:
 
@@ -78,7 +72,7 @@ dotnet tool restore && dotnet paket restore
 
 ```xml
 <Project>
-  <Import Project="$(MSBuildThisFileDirectory)paket-files/build/rtkelly-labs/foundations/dotnet/Common.props" />
+  <Import Project="$(MSBuildThisFileDirectory)paket-files/build/github.com/rtkelly-labs/foundations/dotnet/Common.props" />
 
   <!-- The coverage ratchet reads these literally from this file. -->
   <PropertyGroup>
@@ -97,7 +91,7 @@ dotnet tool restore && dotnet paket restore
     <!-- Build-time-only packages that must not flow to referencing projects. The banned-API analyzer is always private. -->
     <PaketPrivatePackages>Microsoft.EntityFrameworkCore.Design</PaketPrivatePackages>
   </PropertyGroup>
-  <Import Project="$(MSBuildThisFileDirectory)paket-files/build/rtkelly-labs/foundations/dotnet/Common.targets" />
+  <Import Project="$(MSBuildThisFileDirectory)paket-files/build/github.com/rtkelly-labs/foundations/dotnet/Common.targets" />
 </Project>
 ```
 
@@ -158,7 +152,7 @@ jobs:
       - run: dotnet tool restore && dotnet paket restore --group Build
       - env:
           NEEDS_JSON: ${{ toJSON(needs) }}
-        run: dotnet run paket-files/build/rtkelly-labs/foundations/dotnet/scripts/require-jobs-succeeded.cs
+        run: dotnet run paket-files/build/github.com/rtkelly-labs/foundations/dotnet/scripts/require-jobs-succeeded.cs
 ```
 
 | Input | Default | Meaning |
@@ -169,7 +163,7 @@ jobs:
 | `analyze-args` | `""` | Extra arguments for the analyzer build, such as `-warnaserror` |
 | `dotnet-version` | `""` | More SDKs for the test shards, one per line, such as `10.0.x` for tests that also target net10.0 |
 | `timeout-minutes` | `10` | Per job |
-| `foundations-path` | `paket-files/build/rtkelly-labs/foundations` | Where Paket restores the files |
+| `foundations-path` | `paket-files/build/github.com/rtkelly-labs/foundations` | Where Paket restores the files |
 
 The jobs report as `<caller job> / analyze`, `<caller job> / format`, `<caller job> / dotnet (<shard>)` and
 `<caller job> / dotnet-coverage`. Make the aggregate `ci` job the required check, not these.
@@ -178,9 +172,8 @@ The jobs report as `<caller job> / analyze`, `<caller job> / format`, `<caller j
 
 The `dotnet-cli` template generates all of this for a new CLI; see [docs/templates.md](docs/templates.md).
 
-Add `dotnet/Common.Cli.props` and `dotnet/scripts/cli-matrix.cs` to the Paket `Build` group. In the CLI's csproj, set
-`<CliDistribution>aot</CliDistribution>` (or `r2r`), then import
-`$(RepoRoot)paket-files/build/rtkelly-labs/foundations/dotnet/Common.Cli.props` below that property group.
+In the CLI's csproj, set `<CliDistribution>aot</CliDistribution>` (or `r2r`), then import
+`$(RepoRoot)paket-files/build/github.com/rtkelly-labs/foundations/dotnet/Common.Cli.props` below that property group.
 
 Call the native workflow from `ci.yml`. Every pull request builds `linux-x64`; the full matrix runs on `main`, on the
 nightly schedule and on pull requests labelled `native`:
@@ -237,7 +230,7 @@ Add `native` to the aggregate `ci` job's `needs`.
 | `bench` / `bench-runs` | `false` / `9` | Benchmark JIT against native, into the job summary |
 | `timeout-minutes` | `30` | Per job |
 | `working-directory` | `.` | Folder holding `global.json` and the project |
-| `foundations-path` | `paket-files/build/rtkelly-labs/foundations` | Where Paket restores the files |
+| `foundations-path` | `paket-files/build/github.com/rtkelly-labs/foundations` | Where Paket restores the files |
 
 Jobs report as `<caller job> / native (<rid>)`. Each uploads `cli-<rid>` (the executable, `LICENSE`, `README.md`;
 artifacts drop the executable bit) and `cli-<rid>-matrix` (`variants.json`, bench reports, metrics).
@@ -265,12 +258,12 @@ paths, changes budgets and lists forbidden text; see [docs/repo-docs.md](docs/re
 Bump the SHA everywhere it appears, all in one pull request:
 
 - the `uses:` refs
-- the `paket.dependencies` lines
+- the `paket.dependencies` `git` pin
 - `paket.lock`, by running `dotnet paket update --group Build`
 - the `@rtkelly-labs/foundations-ts` entry in each `package.json`, then `pnpm install`
 - `foundations_sha` in each `.copier/*.yml`
 
-`check-conformance.cs` fails when any two of these disagree. Dependency bots do not update Paket `github` pins.
+`check-conformance.cs` fails when any two of these disagree. Dependency bots do not update Paket `git` pins.
 
 ## Licence
 

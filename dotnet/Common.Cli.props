@@ -6,7 +6,7 @@
            <OutputType>Exe</OutputType>
            <CliDistribution>aot</CliDistribution>
          </PropertyGroup>
-         <Import Project="$(RepoRoot)paket-files/build/rtkelly-labs/foundations/dotnet/Common.Cli.props" />
+         <Import Project="$(RepoRoot)paket-files/build/github.com/rtkelly-labs/foundations/dotnet/Common.Cli.props" />
 
        CliDistribution picks how the tool ships:
          aot   native AOT: one self-contained native executable per runtime identifier (the default choice)

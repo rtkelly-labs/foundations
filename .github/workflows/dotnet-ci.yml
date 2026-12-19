@@ -54,15 +54,14 @@ on:
         type: number
         default: 10
       foundations-path:
-        description: Where Paket restores the foundations files.
+        description: Where Paket restores the foundations files. Falls back to the legacy github path if not found.
         type: string
-        default: paket-files/build/rtkelly-labs/foundations
+        default: paket-files/build/github.com/rtkelly-labs/foundations
 
 permissions: {}
 
 env:
-  # Paket sends a token only for github lines that name an auth key (`github`), looked up in its credential store.
-  # Unauthenticated, api.github.com allows 60 requests an hour per runner IP.
+  # Kept for legacy consumers still on file-by-file `github` lines; unused by whole-repo `git` dependencies.
   PAKET_GITHUB_TOKEN: ${{ github.token }}
   DOTNET_NOLOGO: "true"
   DOTNET_CLI_TELEMETRY_OPTOUT: "true"
@@ -293,4 +292,8 @@ jobs:
           set -euo pipefail
           shopt -s nullglob
           reports=(TestResults/coverage.*.json)
-          dotnet run "${FOUNDATIONS}/dotnet/scripts/coverage-floor.cs" -- "${reports[@]}" --base-props base-Directory.Build.props
+          foundations="${FOUNDATIONS}"
+          if [ ! -f "${foundations}/dotnet/scripts/coverage-floor.cs" ] && [ -f "paket-files/build/rtkelly-labs/foundations/dotnet/scripts/coverage-floor.cs" ]; then
+            foundations="paket-files/build/rtkelly-labs/foundations"
+          fi
+          dotnet run "${foundations}/dotnet/scripts/coverage-floor.cs" -- "${reports[@]}" --base-props base-Directory.Build.props

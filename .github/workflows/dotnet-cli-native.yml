@@ -66,9 +66,9 @@ on:
         type: string
         default: "."
       foundations-path:
-        description: Where Paket restores the foundations files, relative to working-directory.
+        description: Where Paket restores the foundations files, relative to working-directory. Falls back to the legacy github path if not found.
         type: string
-        default: paket-files/build/rtkelly-labs/foundations
+        default: paket-files/build/github.com/rtkelly-labs/foundations
 
 permissions: {}
 
@@ -95,8 +95,9 @@ jobs:
       RID: ${{ matrix.rid }}
       PROJECT: ${{ inputs.project }}
       DISTRIBUTION: ${{ inputs.distribution }}
-      # Paket authenticates github dependencies only through an auth key and its credential store (docs/paket-auth.md).
+      # Kept for legacy consumers still on file-by-file `github` lines; unused by whole-repo `git` dependencies.
       PAKET_GITHUB_TOKEN: ${{ github.token }}
+      FOUNDATIONS: ${{ inputs.foundations-path }}
       SPECS: ${{ inputs.specs-project }}
       CASES: ${{ inputs.cases }}
       FIXTURES: ${{ inputs.fixtures }}
@@ -133,6 +134,9 @@ jobs:
           if [ -f paket.dependencies ]; then
             dotnet paket config add-token github "${PAKET_GITHUB_TOKEN}"
             dotnet paket restore
+          fi
+          if [ ! -f "${FOUNDATIONS}/dotnet/scripts/cli-matrix.cs" ] && [ -f "paket-files/build/rtkelly-labs/foundations/dotnet/scripts/cli-matrix.cs" ]; then
+            echo "MATRIX_SCRIPT=paket-files/build/rtkelly-labs/foundations/dotnet/scripts/cli-matrix.cs" >> "${GITHUB_ENV}"
           fi
           dotnet restore "${PROJECT}"
       - name: Publish the JIT oracle and the ${{ inputs.distribution }} build

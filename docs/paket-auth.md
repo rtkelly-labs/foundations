@@ -1,5 +1,16 @@
 # Paket authentication for foundations files
 
+The recommended `git` dependency clones this public repository directly over HTTPS and needs no GitHub token:
+
+```
+group Build
+  git https://github.com/rtkelly-labs/foundations.git <sha>
+```
+
+The rest of this page applies only to repositories still using legacy file-by-file `github` entries.
+
+## Legacy `github` entries
+
 Paket resolves each `github` dependency through `api.github.com`. Anonymous calls share a limit of 60 an hour per IP address, and hosted runners share IP addresses, so anonymous restores in CI fail at random with `403 API rate limit exceeded`.
 
 Paket sends a token for a `github` line only when that line names an auth key after the path:
@@ -17,7 +28,7 @@ dotnet paket config add-token github "${PAKET_GITHUB_TOKEN}"   # env: PAKET_GITH
 dotnet paket restore
 ```
 
-The reusable `dotnet-ci.yml` workflow and the generated `ci.yml` already do this.
+The reusable `dotnet-ci.yml` and `dotnet-cli-native.yml` workflows still run this step so legacy consumers continue to work during migration.
 
 - Without a stored token, Paket fetches anonymously, which is fine on a developer machine.
 - `paket.lock` records the key, so run `dotnet paket install` after adding it.

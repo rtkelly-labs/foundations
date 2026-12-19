@@ -237,14 +237,20 @@ static string? ResolveBasePackagesPath(string repoDir, string? explicitPath)
         return File.Exists(explicitPath) ? explicitPath : null;
     }
 
-    var vendored = Path.Combine(repoDir, "paket-files", "build", "rtkelly-labs", "foundations", "dotnet", "base-packages.json");
-    if (File.Exists(vendored))
-    {
-        return vendored;
-    }
-
-    return null;
+    string[] candidates =
+    [
+        Path.Combine(repoDir, "paket-files", "build", "github.com", "rtkelly-labs", "foundations", "dotnet", "base-packages.json"),
+        Path.Combine(repoDir, "paket-files", "build", "rtkelly-labs", "foundations", "dotnet", "base-packages.json"),
+    ];
+    return candidates.FirstOrDefault(File.Exists);
 }
+
+static string ExtractBuildGroup(string depsText) =>
+    Regex.Match(depsText, @"^\s*group\s+Build\s*$(?<body>.*?)(?=^\s*group\s|\z)",
+        RegexOptions.Multiline | RegexOptions.Singleline | RegexOptions.IgnoreCase).Groups["body"].Value;
+
+static MatchCollection MatchFoundationsGitPins(string buildGroup) =>
+    Regex.Matches(buildGroup, @"^\s*git\s+https://github\.com/rtkelly-labs/foundations(?:\.git)?\s+([0-9a-fA-F]{40})(?:\s|$)", RegexOptions.Multiline);
 
 static void CheckDotnetConformance(
     string repoDir,
@@ -264,26 +270,28 @@ static void CheckDotnetConformance(
     else
     {
         var depsText = File.ReadAllText(paketDepsPath);
-        var shaMatches = Regex.Matches(
+        var buildGroup = ExtractBuildGroup(depsText);
+        var gitMatches = MatchFoundationsGitPins(buildGroup);
+        var githubMatches = Regex.Matches(
             depsText,
             @"github\s+rtkelly-labs/foundations:([0-9a-fA-F]{40})\s+dotnet/",
             RegexOptions.Multiline);
+        var paketShas = gitMatches.Select(static m => m.Groups[1].Value)
+            .Concat(githubMatches.Select(static m => m.Groups[1].Value))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
 
-        if (shaMatches.Count == 0)
+        if (paketShas.Count == 0)
         {
-            findings.Add("paket.dependencies does not pin rtkelly-labs/foundations:<40-char-sha> under group Build.");
+            findings.Add("paket.dependencies does not pin rtkelly-labs/foundations (<40-char-sha>) under group Build.");
+        }
+        else if (paketShas.Count > 1)
+        {
+            findings.Add($"paket.dependencies pins multiple foundations SHAs: {string.Join(", ", paketShas.Select(s => s[..7]))}.");
         }
         else
         {
-            var paketShas = shaMatches.Select(m => m.Groups[1].Value).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-            if (paketShas.Count > 1)
-            {
-                findings.Add($"paket.dependencies pins multiple foundations SHAs: {string.Join(", ", paketShas.Select(s => s[..7]))}.");
-            }
-            else
-            {
-                observedShas["paket.dependencies"] = paketShas[0];
-            }
+            observedShas["paket.dependencies"] = paketShas[0];
         }
 
         if (basePackagesPath is not null)
@@ -586,9 +594,9 @@ static void CheckProjectFrameworks(string repoDir, string depsText, List<string>
     var mainGroup = Regex.Match(depsText, @"\A(?<body>.*?)(?=^\s*group\s|\z)", RegexOptions.Multiline | RegexOptions.Singleline).Groups["body"].Value;
     var header = Regex.Match(mainGroup, @"^\s*framework\s*:\s*(.+)$", RegexOptions.Multiline | RegexOptions.IgnoreCase);
     var restricted = header.Success ? ParseFrameworks(header.Groups[1].Value) : null;
-    var buildGroup = Regex.Match(depsText, @"^\s*group\s+Build\s*$(?<body>.*?)(?=^\s*group\s|\z)",
-        RegexOptions.Multiline | RegexOptions.Singleline | RegexOptions.IgnoreCase).Groups["body"].Value;
-    var hasDeferral = Regex.IsMatch(buildGroup, @"^\s*github\s+rtkelly-labs/foundations:\S+\s+dotnet/Common\.TargetFramework\.targets(\s|$)", RegexOptions.Multiline);
+    var buildGroup = ExtractBuildGroup(depsText);
+    var hasDeferral = MatchFoundationsGitPins(buildGroup).Count > 0
+        || Regex.IsMatch(buildGroup, @"^\s*github\s+rtkelly-labs/foundations:\S+\s+dotnet/Common\.TargetFramework\.targets(\s|$)", RegexOptions.Multiline);
     string? multiTargeting = null;
 
     foreach (var path in EnumerateBuildFiles(repoDir))
@@ -752,14 +760,15 @@ static void CheckClis(string repoDir, List<(string Source, Dictionary<string, st
     var paketDepsPath = Path.Combine(repoDir, "paket.dependencies");
     if (File.Exists(paketDepsPath))
     {
-        // Only the Build group: from its `group Build` line to the next group.
-        var buildGroup = Regex.Match(File.ReadAllText(paketDepsPath), @"^\s*group\s+Build\s*$(?<body>.*?)(?=^\s*group\s|\z)",
-            RegexOptions.Multiline | RegexOptions.Singleline | RegexOptions.IgnoreCase).Groups["body"].Value;
-        foreach (var file in new[] { "dotnet/Common.Cli.props", "dotnet/scripts/cli-matrix.cs" })
+        var buildGroup = ExtractBuildGroup(File.ReadAllText(paketDepsPath));
+        if (MatchFoundationsGitPins(buildGroup).Count == 0)
         {
-            if (!Regex.IsMatch(buildGroup, $@"^\s*github\s+rtkelly-labs/foundations:\S+\s+{Regex.Escape(file)}(\s|$)", RegexOptions.Multiline))
+            foreach (var file in new[] { "dotnet/Common.Cli.props", "dotnet/scripts/cli-matrix.cs" })
             {
-                findings.Add($"paket.dependencies does not list {file} in group Build. Run: uvx copier update -a .copier/dotnet-solution.yml");
+                if (!Regex.IsMatch(buildGroup, $@"^\s*github\s+rtkelly-labs/foundations:\S+\s+{Regex.Escape(file)}(\s|$)", RegexOptions.Multiline))
+                {
+                    findings.Add($"paket.dependencies does not list {file} in group Build. Run: uvx copier update -a .copier/dotnet-solution.yml");
+                }
             }
         }
     }
@@ -802,7 +811,7 @@ static void CheckClis(string repoDir, List<(string Source, Dictionary<string, st
         var distribution = elements.FindIndex(static e => e.Name.LocalName == "CliDistribution");
         if (import < 0)
         {
-            findings.Add($"{project} must import $(RepoRoot)paket-files/build/rtkelly-labs/foundations/dotnet/Common.Cli.props.");
+            findings.Add($"{project} must import $(RepoRoot)paket-files/build/github.com/rtkelly-labs/foundations/dotnet/Common.Cli.props.");
         }
         else if (distribution < 0 || distribution > import)
         {
