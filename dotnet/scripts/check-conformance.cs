@@ -90,7 +90,7 @@ foreach (var (_, values) in answerFiles
 {
     foreach (var (key, value) in values)
     {
-        answers.TryAdd(key, value);
+        _ = answers.TryAdd(key, value);
     }
 }
 
@@ -157,13 +157,13 @@ if (checkDotnet)
         .ToHashSet(StringComparer.OrdinalIgnoreCase);
     if (archetypes.Count == 0)
     {
-        archetypes.Add("library");
+        _ = archetypes.Add("library");
     }
 
     // A dotnet-cli project needs the cli-scoped base packages, whatever the libraries are.
     if (clis.Count > 0)
     {
-        archetypes.Add("cli");
+        _ = archetypes.Add("cli");
     }
 
     CheckDotnetConformance(repoDir, answers, archetypes, basePackagesPath, findings, notes, observedShas);
@@ -1252,7 +1252,7 @@ static bool IsPathGitIgnored(string repoDir, string relativePath)
     var parts = relativePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
     for (var i = 0; i < parts.Length; i++)
     {
-        prefixes.Add(string.Join('/', parts[..(i + 1)]));
+        _ = prefixes.Add(string.Join('/', parts[..(i + 1)]));
     }
 
     var ignored = false;
