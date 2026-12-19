@@ -1,7 +1,12 @@
 is_global = true
 
-# Shared C# analyzers that narrow the ordinary path: values stay readonly where they can. A repository may
-# override a rule in its own .editorconfig, saying why in the entry.
+# Shared C# analyzers that narrow the ordinary path: values stay readonly, unused code is explicit, and discarded
+# expression values are written as discards. A repository may override a rule in its own .editorconfig, saying why.
 dotnet_diagnostic.IDE0044.severity = warning
+dotnet_diagnostic.IDE0051.severity = warning
+dotnet_diagnostic.IDE0052.severity = warning
+dotnet_diagnostic.IDE0058.severity = warning
+dotnet_diagnostic.IDE0059.severity = warning
+dotnet_diagnostic.IDE0079.severity = warning
 dotnet_diagnostic.IDE0250.severity = warning
 dotnet_diagnostic.IDE0251.severity = warning

@@ -25,9 +25,9 @@ internal sealed class InfoCommand
         }
 
         var table = new Table().AddColumn("Key").AddColumn("Value");
-        table.AddRow("name", Markup.Escape(document.Name));
-        table.AddRow("version", Markup.Escape(document.Version));
-        table.AddRow("commands", Markup.Escape(string.Join(", ", document.Commands)));
+        _ = table.AddRow("name", Markup.Escape(document.Name));
+        _ = table.AddRow("version", Markup.Escape(document.Version));
+        _ = table.AddRow("commands", Markup.Escape(string.Join(", ", document.Commands)));
         Consoles.For(context.Output).Write(table);
     }
 

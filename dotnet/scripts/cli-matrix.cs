@@ -176,7 +176,7 @@ internal static class Matrix
             Console.WriteLine($"   {seconds:F0}s, executable {Mib(new FileInfo(executable).Length)}, shipped {Mib(ShippedBytes(dir))}");
         }
 
-        Directory.CreateDirectory(outDir);
+        _ = Directory.CreateDirectory(outDir);
         File.WriteAllText(Path.Combine(outDir, "variants.json"), manifest.ToJsonString(Indented));
         return 0;
     }
@@ -271,10 +271,10 @@ internal static class Matrix
 
     private static RunResult Execute(Tool tool, Case c, CaseManifest manifest, string outDir, TimeSpan timeout)
     {
-        Directory.CreateDirectory(outDir);
+        _ = Directory.CreateDirectory(outDir);
         foreach (var setup in c.Setup.Select(manifest.Find))
         {
-            Run(tool, setup, manifest, outDir, timeout);
+            _ = Run(tool, setup, manifest, outDir, timeout);
         }
 
         var (code, stdout, stderr, _) = Run(tool, c, manifest, outDir, timeout);
@@ -382,7 +382,7 @@ internal static class Matrix
         {
             if (ez.SequenceEqual(az, StringComparer.Ordinal))
             {
-                notes.Add($"{what}: zip entries identical; archive bytes differ (entry timestamps)");
+                _ = notes.Add($"{what}: zip entries identical; archive bytes differ (entry timestamps)");
             }
             else
             {
@@ -542,10 +542,10 @@ internal static class Matrix
                 for (var i = -warmups; i < runs; i++)
                 {
                     var outDir = work.Run(t, $"{c.Id}/{i + warmups}");
-                    Directory.CreateDirectory(outDir);
+                    _ = Directory.CreateDirectory(outDir);
                     foreach (var setup in c.Setup.Select(manifest.Find))
                     {
-                        Run(tool, setup, manifest, outDir, timeout);
+                        _ = Run(tool, setup, manifest, outDir, timeout);
                     }
 
                     var (code, _, _, elapsed) = Run(tool, c, manifest, outDir, timeout);
@@ -625,10 +625,10 @@ internal static class Matrix
 
     private static long? PeakRss(string timeTool, Tool tool, Case c, CaseManifest manifest, string outDir, TimeSpan timeout)
     {
-        Directory.CreateDirectory(outDir);
+        _ = Directory.CreateDirectory(outDir);
         foreach (var setup in c.Setup.Select(manifest.Find))
         {
-            Run(tool, setup, manifest, outDir, timeout);
+            _ = Run(tool, setup, manifest, outDir, timeout);
         }
 
         var wrapped = new Tool(tool.Label, tool.Path, timeTool, [OperatingSystem.IsMacOS() ? "-l" : "-v", tool.File, .. tool.Prefix]);
@@ -650,41 +650,41 @@ internal static class Matrix
         var machine = document["machine"]!;
         var results = document["results"]!.AsArray();
         var sb = new StringBuilder();
-        sb.AppendLine(CultureInfo.InvariantCulture,
+        _ = sb.AppendLine(CultureInfo.InvariantCulture,
             $"Machine: {machine["os"]} ({machine["arch"]}, {machine["rid"]}), {machine["cpus"]} CPUs. Median of {machine["runs"]} runs after " +
             $"{machine["warmups"]} warm-ups, wall clock per process (min-max in brackets); peak RSS from one more run.");
-        sb.AppendLine();
-        sb.AppendLine("Differences under about 5% between tools are within run-to-run noise on shared runners.");
+        _ = sb.AppendLine();
+        _ = sb.AppendLine("Differences under about 5% between tools are within run-to-run noise on shared runners.");
         foreach (var (kind, title) in new[] { ("startup", "Startup"), ("throughput", "Throughput") })
         {
-            sb.AppendLine();
-            sb.AppendLine(CultureInfo.InvariantCulture, $"## {title}");
-            sb.AppendLine();
+            _ = sb.AppendLine();
+            _ = sb.AppendLine(CultureInfo.InvariantCulture, $"## {title}");
+            _ = sb.AppendLine();
             var ids = results.Where(r => (string?)r!["bench"] == kind).Select(r => (string)r!["case"]!).Distinct(StringComparer.Ordinal).ToList();
             if (ids.Count == 0)
             {
-                sb.AppendLine(CultureInfo.InvariantCulture, $"No {kind} cases.");
+                _ = sb.AppendLine(CultureInfo.InvariantCulture, $"No {kind} cases.");
                 continue;
             }
 
-            sb.AppendLine(CultureInfo.InvariantCulture, $"| Case | {string.Join(" | ", labels)} |");
-            sb.AppendLine(CultureInfo.InvariantCulture, $"| --- |{string.Concat(labels.Select(_ => " ---: |"))}");
+            _ = sb.AppendLine(CultureInfo.InvariantCulture, $"| Case | {string.Join(" | ", labels)} |");
+            _ = sb.AppendLine(CultureInfo.InvariantCulture, $"| --- |{string.Concat(labels.Select(_ => " ---: |"))}");
             foreach (var id in ids)
             {
                 var cells = labels.Select(label => results.First(r => (string)r!["case"]! == id && (string)r["tool"]! == label)!).Select(r =>
                     string.Create(CultureInfo.InvariantCulture, $"{(double)r["medianMs"]!:F1} ms ({(double)r["minMs"]!:F1}-{(double)r["maxMs"]!:F1})") +
                     (r["peakRssBytes"] is { } peak ? $", {Mib((long)peak)}" : string.Empty));
-                sb.AppendLine(CultureInfo.InvariantCulture, $"| {id} | {string.Join(" | ", cells)} |");
+                _ = sb.AppendLine(CultureInfo.InvariantCulture, $"| {id} | {string.Join(" | ", cells)} |");
             }
         }
 
-        sb.AppendLine();
-        sb.AppendLine("## Size");
-        sb.AppendLine();
-        sb.AppendLine(CultureInfo.InvariantCulture, $"| | {string.Join(" | ", labels)} |");
-        sb.AppendLine(CultureInfo.InvariantCulture, $"| --- |{string.Concat(labels.Select(_ => " ---: |"))}");
-        sb.AppendLine(CultureInfo.InvariantCulture, $"| executable | {string.Join(" | ", labels.Select(l => Mib((long)document["tools"]![l]!["executableBytes"]!)))} |");
-        sb.AppendLine(CultureInfo.InvariantCulture, $"| shipped | {string.Join(" | ", labels.Select(l => Mib((long)document["tools"]![l]!["shippedBytes"]!)))} |");
+        _ = sb.AppendLine();
+        _ = sb.AppendLine("## Size");
+        _ = sb.AppendLine();
+        _ = sb.AppendLine(CultureInfo.InvariantCulture, $"| | {string.Join(" | ", labels)} |");
+        _ = sb.AppendLine(CultureInfo.InvariantCulture, $"| --- |{string.Concat(labels.Select(_ => " ---: |"))}");
+        _ = sb.AppendLine(CultureInfo.InvariantCulture, $"| executable | {string.Join(" | ", labels.Select(l => Mib((long)document["tools"]![l]!["executableBytes"]!)))} |");
+        _ = sb.AppendLine(CultureInfo.InvariantCulture, $"| shipped | {string.Join(" | ", labels.Select(l => Mib((long)document["tools"]![l]!["shippedBytes"]!)))} |");
         return sb.ToString();
     }
 
@@ -729,7 +729,7 @@ internal static class Matrix
 
         foreach (var name in manifest.ClearEnv)
         {
-            start.Environment.Remove(name);
+            _ = start.Environment.Remove(name);
         }
 
         foreach (var (name, value) in c.Env)
