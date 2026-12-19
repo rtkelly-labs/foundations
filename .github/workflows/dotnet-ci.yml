@@ -292,8 +292,8 @@ jobs:
           set -euo pipefail
           shopt -s nullglob
           reports=(TestResults/coverage.*.json)
-          foundations="${FOUNDATIONS}"
-          if [ ! -f "${foundations}/dotnet/scripts/coverage-floor.cs" ] && [ -f "paket-files/build/rtkelly-labs/foundations/dotnet/scripts/coverage-floor.cs" ]; then
-            foundations="paket-files/build/rtkelly-labs/foundations"
+          foundations_dir="${FOUNDATIONS}"
+          if [ ! -f "${foundations_dir}/dotnet/scripts/coverage-floor.cs" ] && [ -f "paket-files/build/rtkelly-labs/foundations/dotnet/scripts/coverage-floor.cs" ]; then
+            foundations_dir="paket-files/build/rtkelly-labs/foundations"
           fi
-          dotnet run "${foundations}/dotnet/scripts/coverage-floor.cs" -- "${reports[@]}" --base-props base-Directory.Build.props
+          dotnet run "${foundations_dir}/dotnet/scripts/coverage-floor.cs" -- "${reports[@]}" --base-props base-Directory.Build.props
