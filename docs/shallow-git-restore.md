@@ -21,6 +21,16 @@ Inspection of `fsprojects/Paket` at tag `12.0.2` (`a23d96e224c62d50288d717b43ef4
 | `github owner/repo:<sha> <file> [auth]` | `RemoteDownload.fs` (`rawFileUrl`) | Downloads one raw file per line. | Must enumerate every file in `paket.dependencies`; no folder or glob support. |
 | `http <url> <dest> [auth]` | `DependenciesFileParser.fs` (`parseHttpSource`), `RemoteDownload.fs` | Downloads one file; if `<dest>` ends in `.zip`, extracts the entire archive via `Utils.extractZipToDirectory`. | No `.tar.gz`, no subfolder filter, no SHA-256 verification. |
 
+### Upstream issues, architecture, and feasibility of adding shallow/sparse to Paket
+
+- **Upstream history (`fsprojects/Paket`)**: No issue or PR has ever proposed `--depth` / shallow clones or `sparse-checkout` for `git` dependencies. Issue `#113` (2014, closed) added whole-repo `github` ZIP downloads; `#842` (2015) and `#3841` (2020) requested `github` directory support and remain open. Recent work (`#4463`) fixed cold-cache mirror initialization while keeping the full-mirror design.
+- **Why Paket uses a full bare mirror today**:
+  1. **Shared cross-project cache**: `~/.paket/git/db/<server>/<project>` is shared across all projects on a machine that may pin different commits or branches of the same repository; a single `--depth 1` mirror cannot serve arbitrary historical commits across projects.
+  2. **Local SemVer tag resolution**: For version ranges (`git <url> >= 1.0`), `RemoteDownload.fs` fetches the full mirror (`fetchCache`) and runs `git tag` + `rev-parse` locally rather than parsing `ls-remote --tags`.
+  3. **Arbitrary-SHA portability**: Older Git servers without protocol v2 / `uploadpack.allowReachableSHA1InWant` rejected `git fetch --depth 1 origin <sha>`; full mirroring worked everywhere.
+  4. **Editable checkout guards**: `checkoutToPaketFolder` treats `paket-files/<owner>/<project>` as an editable working clone, checking `diff-index --quiet HEAD --` and `name-rev --no-undefined HEAD --` before tagging `paket/lock` and checking it out.
+- **Feasibility of upstreaming**: Technically feasible (~300–500 LOC in F# plus tests across `DependenciesFileParser.fs`, `GitHandling.fs`, `RemoteDownload.fs`, and `LockFile.fs`), but **not** a small flag: it requires extending the `paket.lock` schema, bypassing or redesigning the shared bare-mirror cache, resolving tag ranges via `ls-remote`, enforcing `core.autocrlf=false`, and waiting for upstream review, merge, and release across consumers. Compared to a ~180-line self-contained .NET 10 restore script (`git-restore.cs`) that works immediately with zero Paket coupling, upstreaming is high friction for no additional capability.
+
 ## 2. Measured head-to-head comparison
 
 ### `cucumber/gherkin` @ `b823497d...` (`testdata/`, 320 files, 1.73 MiB uncompressed)
@@ -62,7 +72,26 @@ Verification against the full git checkout (SHA-256 of all three `.crlf.feature`
   - Setting `core.autocrlf=false` and `core.eol=lf` in the sparse checkout's local `.git/config` fixes this completely: `.gitattributes` rules (`*.crlf.feature text eol=crlf`) still apply, while unattributed text files remain exact LF on every OS.
   - Cone mode (`git sparse-checkout init --cone`) also automatically checks out files in ancestor directories, so pinning a nested folder like `testdata/good` still picks up `testdata/.gitattributes`.
 
-## 4. Recommendation
+## 4. GitHub Actions caching (`actions/cache`) evaluation
+
+Measured compressed `.tar.gz` cache archive sizes (representative of `actions/cache` storage; `zstd` is ~10–20% smaller) for `cucumber/gherkin` @ `b823497d...` (`testdata/`):
+
+| Approach & cached paths | Cache archive size | Recommended key | Hit rate & churn | Cache hit vs miss | 100 entries vs 10 GB budget |
+| --- | ---: | --- | --- | --- | --- |
+| **1a. Paket 12 `git` (`~/.paket/git/db` only)** | **17.6 MiB** | `paket-git-${{ hashFiles('paket.lock') }}` | **Low–medium**: every NuGet bump in `paket.lock` misses and uploads a new 17.6 MiB entry | Hit ~2.5–3.5 s (still runs `git remote update --prune` + 1.77 s local clone); Miss ~5.5–6.5 s | 1.76 GB (17.6%) |
+| **1b. Paket 12 `git` (`~/.paket/git/db` + `paket-files/`)** | **35.2 MiB** | `${{ runner.os }}-paket-git-${{ hashFiles('paket.lock') }}` | **Low–medium**: NuGet churn duplicates 35.2 MiB per OS | Hit ~1.5–2.5 s (35 MiB download + 0.13 s no-op); Miss ~6–8 s | **3.52 GB (35.2%)** (causes LRU eviction of NuGet/build caches) |
+| **2. Shallow sparse git checkout** | **399 KiB** (`foundations`: 131 KiB, `cel-conformance`: 193 KiB) | `${{ runner.os }}-pins-${{ hashFiles('git-pins.json') }}` | **~99.9%**: immutable SHA manifest changes only on pin bumps | Hit ~0.5–1.0 s (399 KiB download + 0.03 s no-op); Miss ~1.5–2.0 s | **39 MiB (0.39%)** |
+| **3. Extracted pinned GitHub tarball** | **103 KiB** (`foundations`: 36 KiB, `cel-conformance`: 74 KiB) | `pins-tar-${{ hashFiles('git-pins.json') }}` *(cross-OS shareable)* | **~99.9%**: immutable SHA key, shared across Linux/macOS/Windows | Hit ~0.4–0.8 s (103 KiB download + 0.01 s stamp check); Miss ~1.3–1.8 s | **10 MiB (0.10%)** |
+
+**Does caching `~/.paket/git/db` make Paket `git` good enough for larger repos?** No:
+
+1. **Key churn and budget pressure**: Keying on `paket.lock` invalidates the git cache on every NuGet update, creating 17.6–35.2 MiB entries per repo and evicting NuGet/build caches under GitHub's 10 GB repo limit.
+2. **Warm cache still pays network + clone time**: `RemoteDownload.fs` always executes `git remote update --prune` on `~/.paket/git/db/` and then clones the full repo into `paket-files/` (1.77 s measured locally). A cache hit on `~/.paket/git/db` (~2.5–3.5 s total) is **slower than an uncached cold shallow sparse git fetch** (1.17 s, 181 KiB wire).
+3. **Windows CRLF corruption remains**: Caching `~/.paket/git/db` does not set `core.autocrlf=false`.
+
+For Options 2 and 3, an `actions/cache` entry keyed on `hashFiles('git-pins.json')` is tiny (103–399 KiB) with near-100% hit rate, and mainly serves as resilience against transient network hiccups — even a cold cache miss takes ~1.1 s.
+
+## 5. Recommendation
 
 **Adopt Option 2 (shallow sparse git fetch)** as the standard folder-pinning mechanism, wrapped in a small .NET 10 file-based restore script ([git-restore.cs](../dotnet/scripts/git-restore.cs)):
 
@@ -73,7 +102,7 @@ Verification against the full git checkout (SHA-256 of all three `.crlf.feature`
 
 Reserve Option 3 (pinned tarball) only for minimal container environments where `git` is unavailable — and if used there, verify a deterministic hash of the *extracted files* rather than the `.tar.gz` bytes.
 
-## 5. Prototype script usage
+## 6. Prototype script usage
 
 A prototype file-based C# script is included at [git-restore.cs](../dotnet/scripts/git-restore.cs). It reads a JSON manifest (`git-pins.json`) or single-pin CLI flags and restores each pin deterministically:
 
