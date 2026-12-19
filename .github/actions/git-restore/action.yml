@@ -1,0 +1,67 @@
+name: git-restore
+description: Deterministic shallow sparse git restore from git-pins.json with actions/cache.
+
+inputs:
+  manifest:
+    description: Path to the git-pins.json manifest, relative to working-directory.
+    required: false
+    default: git-pins.json
+  token:
+    description: Optional GitHub token for private repositories.
+    required: false
+    default: ""
+  working-directory:
+    description: Working directory containing the manifest.
+    required: false
+    default: "."
+  script-path:
+    description: Path to git-restore.cs. Defaults to the copy bundled in this action's repository.
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Resolve pin destinations
+      id: pins
+      shell: bash
+      env:
+        MANIFEST: ${{ inputs.manifest }}
+        WORKDIR: ${{ inputs.working-directory }}
+      run: |
+        set -euo pipefail
+        manifest_path="${WORKDIR}/${MANIFEST}"
+        if [ ! -f "${manifest_path}" ]; then
+          echo "::error::Manifest not found: ${manifest_path}"
+          exit 1
+        fi
+        {
+          echo "paths<<EOF"
+          jq -r --arg wd "${WORKDIR}" '.pins[].dest | if $wd == "." then . else "\($wd)/\(.)" end' "${manifest_path}"
+          echo "EOF"
+        } >> "${GITHUB_OUTPUT}"
+
+    - name: Cache pinned git checkouts
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.pins.outputs.paths }}
+        key: git-pins-${{ runner.os }}-${{ hashFiles('git-pins.json', inputs.manifest, format('{0}/{1}', inputs.working-directory, inputs.manifest)) }}
+
+    - name: Restore pinned git dependencies
+      shell: bash
+      env:
+        MANIFEST: ${{ inputs.manifest }}
+        WORKDIR: ${{ inputs.working-directory }}
+        SCRIPT_PATH: ${{ inputs.script-path }}
+        ACTION_PATH: ${{ github.action_path }}
+        GITHUB_TOKEN: ${{ inputs.token }}
+        DOTNET_NOLOGO: "true"
+        DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+      run: |
+        set -euo pipefail
+        script="${SCRIPT_PATH}"
+        if [ -z "${script}" ]; then
+          script="${ACTION_PATH}/../../../dotnet/scripts/git-restore.cs"
+        fi
+        cd "${WORKDIR}"
+        dotnet run "${script}" -- --manifest "${MANIFEST}"

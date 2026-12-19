@@ -5,19 +5,21 @@ through mechanisms it already uses, pinned to one commit.
 
 | Path | What it is | How a repo uses it |
 | --- | --- | --- |
-| `dotnet/Common.props` | Shared MSBuild settings: nullable on, warnings as errors, every analyzer on, deterministic builds, isolation from outer checkouts, banned APIs | Imported first from `Directory.Build.props` |
+| `dotnet/Common.props` | Shared MSBuild settings: nullable, warnings as errors, analyzers, deterministic builds, banned APIs | Imported first from `Directory.Build.props` |
 | `dotnet/Common.globalconfig` | Shared analyzer severities: readonly values and unused-code checks | Added by `Common.props`; override in `.editorconfig` |
 | `dotnet/Common.Pack.props`, `Common.Pack.targets` | Opt-in packing & SourceLink defaults; [NuGet's pack](docs/packing.md) | Imported after `Common.props` in packable repos |
 | `dotnet/Common.Tests.props` | Opt-in test project defaults (MTP, non-packable, test `NoWarn`) | Imported in `tests/Directory.Build.props` |
 | `dotnet/Common.Cli.props` | Opt-in CLI settings: native AOT or ReadyToRun by `CliDistribution`, AOT analyzers, no reflection JSON, invariant globalization | Imported from the CLI's csproj after it sets `CliDistribution` |
 | `dotnet/Common.TargetFramework.targets` | Gives a project that names no framework `net11.0`, after its project file, so `TargetFrameworks` multi-targets | Imported by `Common.props` when the `Build` group lists it |
 | `dotnet/Common.targets` | Sets `PrivateAssets` on Paket's package references after restore | Imported from `Directory.Build.targets` |
-| `dotnet/BannedSymbols.txt` | APIs every repo bans (legacy collections, mutable list batch operations, `Console.Write*`, `Task.Run`, `DateTime.Now`/wall clock) | Added by `Common.props`. A repo adds more in its own root `BannedSymbols.txt` |
+| `dotnet/BannedSymbols.txt` | Globally banned APIs (legacy collections, mutable list batch ops, `Console.Write*`, `Task.Run`, `DateTime.Now`) | Added by `Common.props`; extend in root `BannedSymbols.txt` |
 | `dotnet/base-packages.json` | Canonical Paket `Main`-group headers, base package pin policies, coupled pairs, and version floors | Read by `check-conformance.cs` |
 | `dotnet/scripts/coverage-floor.cs` | Line and branch coverage ratchet over coverlet JSON reports | Run by the reusable workflow |
-| `dotnet/scripts/cli-matrix.cs` | Publishes a CLI per flavour (JIT oracle, AOT, ReadyToRun), proves each matches the JIT build on a case manifest, and benchmarks startup and throughput | `dotnet run` locally or in CI |
+| `dotnet/scripts/cli-matrix.cs` | Publishes JIT/AOT/ReadyToRun flavours, checks parity against JIT, and benchmarks startup and throughput | `dotnet run` locally or in CI |
 | `dotnet/scripts/require-jobs-succeeded.cs` | Fails unless every needed job succeeded or was skipped | `dotnet run` from an aggregate `ci` job |
-| `dotnet/scripts/check-conformance.cs` | Verifies Copier answers, pinned SHA parity, Paket, `.slnx`, and TS UI invariants | `dotnet run` in CI or locally |
+| `dotnet/scripts/check-conformance.cs` | Verifies Copier answers, SHA parity, Paket, `.slnx`, `git-pins.json`, and TS UI invariants | `dotnet run` in CI or locally |
+| `dotnet/scripts/git-restore.cs` | Shallow sparse git restore for `git-pins.json` ([design](docs/shallow-git-restore.md)) | `dotnet run`, `dotnet-ci.yml`, or `.github/actions/git-restore` |
+| `.github/actions/git-restore` | Composite action caching and running `git-restore.cs` | `uses: rtkelly-labs/foundations/.github/actions/git-restore@<sha>` |
 | `ts/` | Shared TypeScript (`tsconfig.*.json`), ESLint (`base.mjs`, `react.mjs`), and `ls-lint.yml` baseline (`@rtkelly-labs/foundations-ts`) | Installed from this repo at a pinned commit (`github:rtkelly-labs/foundations#<sha>&path:/ts`; not on npm yet), then extended from `tsconfig.json` and `eslint.config.mjs` |
 | `copier.yml` + `templates/*/` | Copier templates that compose in one repository | See [docs/templates.md](docs/templates.md) |
 | `.github/workflows/dotnet-ci.yml` | Reusable .NET workflow: analyze, format, sharded tests with coverage, coverage ratchet | `uses:` from the repo's CI |
