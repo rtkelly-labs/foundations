@@ -46,3 +46,8 @@ P:System.DateTime.UtcNow;Use TimeProvider.GetUtcNow() from an injected TimeProvi
 P:System.DateTime.Today;Use TimeProvider.GetLocalNow().Date from an injected TimeProvider instead of DateTime.Today.
 P:System.DateTimeOffset.Now;Use TimeProvider.GetLocalNow() from an injected TimeProvider instead of DateTimeOffset.Now.
 P:System.DateTimeOffset.UtcNow;Use TimeProvider.GetUtcNow() from an injected TimeProvider instead of DateTimeOffset.UtcNow.
+
+# Ban hand-building JSON DOM trees in favour of typed System.Text.Json DTOs with [JsonSerializable].
+# For genuinely dynamic JSON (e.g. arbitrary schema patches or untyped payloads), add a reasoned .editorconfig override.
+T:System.Text.Json.Nodes.JsonObject;Use typed System.Text.Json DTOs with [JsonSerializable] instead of hand-building JsonObject.
+T:System.Text.Json.Nodes.JsonArray;Use typed System.Text.Json DTOs with [JsonSerializable] instead of hand-building JsonArray.

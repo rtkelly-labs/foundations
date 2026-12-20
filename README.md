@@ -12,7 +12,7 @@ through mechanisms it already uses, pinned to one commit.
 | `dotnet/Common.Cli.props` | Opt-in CLI settings: native AOT or ReadyToRun by `CliDistribution`, AOT analyzers, no reflection JSON, invariant globalization | Imported from the CLI's csproj after it sets `CliDistribution` |
 | `dotnet/Common.TargetFramework.targets` | Gives a project that names no framework `net11.0`, after its project file, so `TargetFrameworks` multi-targets | Imported by `Common.props` when the `Build` group lists it |
 | `dotnet/Common.targets` | Sets `PrivateAssets` on Paket's package references after restore | Imported from `Directory.Build.targets` |
-| `dotnet/BannedSymbols.txt` | Globally banned APIs (legacy collections, mutable list batch ops, `Console.Write*`, `Task.Run`, `DateTime.Now`) | Added by `Common.props`; extend in root `BannedSymbols.txt` |
+| `dotnet/BannedSymbols.txt` | Globally banned APIs (legacy collections, mutable list batch ops, `Console.Write*`, `Task.Run`, `DateTime.Now`, `JsonObject`/`JsonArray`) | Added by `Common.props`; extend in root `BannedSymbols.txt` |
 | `dotnet/base-packages.json` | Canonical Paket `Main`-group headers, base package pin policies, coupled pairs, and version floors | Read by `check-conformance.cs` |
 | `dotnet/scripts/coverage-floor.cs` | Line and branch coverage ratchet over coverlet JSON reports | Run by the reusable workflow |
 | `dotnet/scripts/cli-matrix.cs` | Publishes JIT/AOT/ReadyToRun flavours, checks parity against JIT, and benchmarks startup and throughput | `dotnet run` locally or in CI |

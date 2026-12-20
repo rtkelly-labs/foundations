@@ -1,3 +1,5 @@
+using System.Text.Json.Nodes;
+
 namespace BannedProbe;
 
 internal static class Batch
@@ -8,4 +10,6 @@ internal static class Batch
         items.RemoveRange(0, 1);
         _ = items.RemoveAll(static item => item == 0);
     }
+
+    internal static (JsonObject, JsonArray) HandBuiltJson() => (new JsonObject(), new JsonArray());
 }
