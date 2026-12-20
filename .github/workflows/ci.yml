@@ -1057,3 +1057,37 @@ jobs:
             echo "::error::Title '${TITLE}' is not a Conventional Commits subject, such as 'feat(dotnet): add a shared target'."
             exit 1
           fi
+
+  # The required check: fails unless every job above succeeded or was skipped, so a skipped or renamed leaf job cannot
+  # turn the gate green or strand a pull request on a name that drifted.
+  ci:
+    name: ci
+    if: always()
+    needs:
+      - build
+      - cli-aot
+      - multitarget
+      - cli-matrix
+      - cli-native
+      - cli-native-r2r
+      - workflow-lint
+      - docs
+      - templates
+      - template-builds
+      - template-idempotency
+      - pr-title
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          global-json-file: tests/consumer/global.json
+      - name: Verify all required jobs succeeded
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: dotnet run dotnet/scripts/require-jobs-succeeded.cs
