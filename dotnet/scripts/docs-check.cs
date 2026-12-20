@@ -507,13 +507,80 @@ internal static partial class CodeComments
     {
         var isCSharp = file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase);
         var masked = MaskStrings(text, isCSharp);
+        ScanCommentDocLinks(file, masked, checkDocLink);
         if (isCSharp)
         {
-            CheckCSharp(file, masked, config, findings, checkDocLink);
+            CheckCSharp(file, masked, config, findings);
             return;
         }
 
-        CheckJsTs(file, masked, config, findings, checkDocLink);
+        CheckJsTs(file, masked, config, findings);
+    }
+
+    /// <summary>Validates every docs/ link inside any line comment (standalone or trailing) or block comment.</summary>
+    private static void ScanCommentDocLinks(string file, string masked, Action<string, int, string> checkDocLink)
+    {
+        var line = 1;
+        for (var i = 0; i < masked.Length; i++)
+        {
+            if (masked[i] == '\n')
+            {
+                line++;
+                continue;
+            }
+
+            if (masked[i] == '/' && i + 1 < masked.Length && masked[i + 1] == '/')
+            {
+                var start = i + 2;
+                var end = start;
+                while (end < masked.Length && masked[end] != '\n')
+                {
+                    end++;
+                }
+
+                foreach (Match match in DocRef().Matches(masked[start..end]))
+                {
+                    checkDocLink(file, line, match.Groups[1].Value);
+                }
+
+                i = end - 1;
+                continue;
+            }
+
+            if (masked[i] == '/' && i + 1 < masked.Length && masked[i + 1] == '*')
+            {
+                i += 2;
+                var segStart = i;
+                while (i < masked.Length)
+                {
+                    if (masked[i] == '\n')
+                    {
+                        foreach (Match match in DocRef().Matches(masked[segStart..i]))
+                        {
+                            checkDocLink(file, line, match.Groups[1].Value);
+                        }
+
+                        line++;
+                        segStart = i + 1;
+                        i++;
+                        continue;
+                    }
+
+                    if (masked[i] == '*' && i + 1 < masked.Length && masked[i + 1] == '/')
+                    {
+                        foreach (Match match in DocRef().Matches(masked[segStart..i]))
+                        {
+                            checkDocLink(file, line, match.Groups[1].Value);
+                        }
+
+                        i++;
+                        break;
+                    }
+
+                    i++;
+                }
+            }
+        }
     }
 
     /// <summary>Replaces characters inside string and template literals with spaces while preserving line numbers and comments.</summary>
@@ -759,7 +826,7 @@ internal static partial class CodeComments
         return sb.ToString();
     }
 
-    private static void CheckCSharp(string file, string text, CommentConfig config, List<Finding> findings, Action<string, int, string> checkDocLink)
+    private static void CheckCSharp(string file, string text, CommentConfig config, List<Finding> findings)
     {
         var lines = text.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
         var inProseTag = false;
@@ -767,8 +834,10 @@ internal static partial class CodeComments
         var proseLines = 0;
         var inCode = false;
         var inExample = false;
+        var inXmlFence = false;
         var inlineStartLine = 0;
         var inlineRun = 0;
+        var inlineInFence = false;
 
         void FlushProse()
         {
@@ -784,6 +853,7 @@ internal static partial class CodeComments
 
             inProseTag = false;
             proseLines = 0;
+            inXmlFence = false;
         }
 
         void FlushInline()
@@ -799,6 +869,7 @@ internal static partial class CodeComments
             }
 
             inlineRun = 0;
+            inlineInFence = false;
         }
 
         for (var i = 0; i < lines.Length; i++)
@@ -810,11 +881,6 @@ internal static partial class CodeComments
             {
                 FlushInline();
                 var body = trimmed[3..].Trim();
-
-                foreach (Match match in DocRef().Matches(body))
-                {
-                    checkDocLink(file, lineNumber, match.Groups[1].Value);
-                }
 
                 var openedCode = body.Contains("<code", StringComparison.OrdinalIgnoreCase);
                 var closedCode = body.Contains("</code>", StringComparison.OrdinalIgnoreCase);
@@ -841,12 +907,17 @@ internal static partial class CodeComments
                     inProseTag = true;
                     proseStartLine = lineNumber;
                     proseLines = 0;
+                    inXmlFence = false;
                 }
 
                 if (inProseTag && !inCode && !inExample)
                 {
                     var withoutTags = XmlTag().Replace(body, string.Empty).Trim();
-                    if (withoutTags.Length > 0)
+                    if (IsFence(withoutTags))
+                    {
+                        inXmlFence = !inXmlFence;
+                    }
+                    else if (!inXmlFence && withoutTags.Length > 0)
                     {
                         if (proseLines == 0)
                         {
@@ -886,9 +957,16 @@ internal static partial class CodeComments
             if (trimmed.StartsWith("//", StringComparison.Ordinal))
             {
                 var body = trimmed[2..].Trim();
-                foreach (Match match in DocRef().Matches(body))
+
+                if (IsFence(body))
                 {
-                    checkDocLink(file, lineNumber, match.Groups[1].Value);
+                    inlineInFence = !inlineInFence;
+                    continue;
+                }
+
+                if (inlineInFence)
+                {
+                    continue;
                 }
 
                 if (IsBanner(body))
@@ -924,7 +1002,7 @@ internal static partial class CodeComments
         FlushInline();
     }
 
-    private static void CheckJsTs(string file, string text, CommentConfig config, List<Finding> findings, Action<string, int, string> checkDocLink)
+    private static void CheckJsTs(string file, string text, CommentConfig config, List<Finding> findings)
     {
         var lines = text.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
         var inJsDoc = false;
@@ -934,6 +1012,7 @@ internal static partial class CodeComments
         var jsDocInFence = false;
         var inlineStartLine = 0;
         var inlineRun = 0;
+        var inlineInFence = false;
 
         void FlushJsDoc()
         {
@@ -966,6 +1045,37 @@ internal static partial class CodeComments
             }
 
             inlineRun = 0;
+            inlineInFence = false;
+        }
+
+        void ProcessJsDocBody(int lineNumber, string body)
+        {
+            if (IsFence(body))
+            {
+                jsDocInFence = !jsDocInFence;
+                return;
+            }
+
+            if (jsDocInFence)
+            {
+                return;
+            }
+
+            if (body.StartsWith('@', StringComparison.Ordinal))
+            {
+                jsDocInTag = true;
+                return;
+            }
+
+            if (!jsDocInTag && body.Length > 0)
+            {
+                if (jsDocProseLines == 0)
+                {
+                    CheckBoilerplateDoc(file, lineNumber, body, findings);
+                }
+
+                jsDocProseLines++;
+            }
         }
 
         for (var i = 0; i < lines.Length; i++)
@@ -989,17 +1099,7 @@ internal static partial class CodeComments
                     body = body[..body.IndexOf("*/", StringComparison.Ordinal)];
                 }
 
-                body = body.Trim();
-                foreach (Match match in DocRef().Matches(body))
-                {
-                    checkDocLink(file, lineNumber, match.Groups[1].Value);
-                }
-
-                if (body.Length > 0 && !body.StartsWith('@', StringComparison.Ordinal))
-                {
-                    CheckBoilerplateDoc(file, lineNumber, body, findings);
-                    jsDocProseLines++;
-                }
+                ProcessJsDocBody(lineNumber, body.Trim());
 
                 if (closesOnSameLine)
                 {
@@ -1013,33 +1113,7 @@ internal static partial class CodeComments
             {
                 var closeIdx = trimmed.IndexOf("*/", StringComparison.Ordinal);
                 var segment = closeIdx >= 0 ? trimmed[..closeIdx] : trimmed;
-                var body = segment.TrimStart('*').Trim();
-
-                foreach (Match match in DocRef().Matches(body))
-                {
-                    checkDocLink(file, lineNumber, match.Groups[1].Value);
-                }
-
-                if (body.StartsWith("```", StringComparison.Ordinal))
-                {
-                    jsDocInFence = !jsDocInFence;
-                }
-                else if (!jsDocInFence)
-                {
-                    if (body.StartsWith('@', StringComparison.Ordinal))
-                    {
-                        jsDocInTag = true;
-                    }
-                    else if (!jsDocInTag && body.Length > 0)
-                    {
-                        if (jsDocProseLines == 0)
-                        {
-                            CheckBoilerplateDoc(file, lineNumber, body, findings);
-                        }
-
-                        jsDocProseLines++;
-                    }
-                }
+                ProcessJsDocBody(lineNumber, segment.TrimStart('*').Trim());
 
                 if (closeIdx >= 0)
                 {
@@ -1052,9 +1126,16 @@ internal static partial class CodeComments
             if (trimmed.StartsWith("//", StringComparison.Ordinal))
             {
                 var body = trimmed[2..].Trim();
-                foreach (Match match in DocRef().Matches(body))
+
+                if (IsFence(body))
                 {
-                    checkDocLink(file, lineNumber, match.Groups[1].Value);
+                    inlineInFence = !inlineInFence;
+                    continue;
+                }
+
+                if (inlineInFence)
+                {
+                    continue;
                 }
 
                 if (IsBanner(body))
@@ -1090,6 +1171,9 @@ internal static partial class CodeComments
         FlushInline();
     }
 
+    private static bool IsFence(string body) =>
+        body.StartsWith("```", StringComparison.Ordinal) || body.StartsWith("~~~", StringComparison.Ordinal);
+
     private static void CheckBoilerplateDoc(string file, int line, string firstLine, List<Finding> findings)
     {
         if (BoilerplateDoc().IsMatch(firstLine))
@@ -1119,10 +1203,10 @@ internal static partial class CodeComments
     [GeneratedRegex(@"^(?:(?:TODO|TBD|FIXME)\b|Initializes a new instance of\b)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex BoilerplateDoc();
 
-    [GeneratedRegex(@"^(?:[=\-*#~]{6,}|[=\-*#~]{4,}\s+\S.*?\s+[=\-*#~]{4,})$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^(?:[=\-*#~]{4,}|[=\-*#~]{4,}\s+\S.*?\s+[=\-*#~]{4,})$", RegexOptions.CultureInvariant)]
     private static partial Regex BannerRule();
 
-    [GeneratedRegex(@"(?<![A-Za-z0-9_./:-])((?:\.\./)*docs/[A-Za-z0-9_./()-]+\.mdx?(?:#[A-Za-z0-9_.-]+)?)", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"(?<![A-Za-z0-9_./:-])((?:\.\./)*docs/[A-Za-z0-9_./()-]+\.mdx?(?:#[^\s""'<>`()\[\]]+)?)", RegexOptions.CultureInvariant)]
     private static partial Regex DocRef();
 }
 
@@ -1164,7 +1248,6 @@ internal static partial class Markdown
     {
         var lines = text.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
         var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         string? fence = null;
 
         void AddHeading(string rawHeading)
@@ -1175,9 +1258,12 @@ internal static partial class Markdown
                 return;
             }
 
-            var slug = counts.TryGetValue(baseSlug, out var seen) ? $"{baseSlug}-{seen}" : baseSlug;
-            counts[baseSlug] = seen + 1;
-            _ = result.Add(slug);
+            var candidate = baseSlug;
+            var suffix = 1;
+            while (!result.Add(candidate))
+            {
+                candidate = $"{baseSlug}-{suffix++}";
+            }
         }
 
         for (var i = 0; i < lines.Length; i++)
@@ -1223,6 +1309,7 @@ internal static partial class Markdown
     {
         var text = InlineLink().Replace(heading, "$1");
         text = HtmlTag().Replace(text, string.Empty);
+        text = UnderscoreEmphasis().Replace(text, "$1");
         var builder = new StringBuilder(text.Length);
         foreach (var c in text.Trim())
         {
@@ -1238,6 +1325,9 @@ internal static partial class Markdown
 
         return builder.ToString();
     }
+
+    [GeneratedRegex(@"(?<!\w)_+(.+?)_+(?!\w)")]
+    private static partial Regex UnderscoreEmphasis();
 
     [GeneratedRegex(@"^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$")]
     private static partial Regex AtxHeading();

@@ -6,11 +6,4 @@
   <PropertyGroup Condition="'$(TargetFramework)' == '' and '$(TargetFrameworks)' == ''">
     <TargetFramework>$(_CommonTargetFramework)</TargetFramework>
   </PropertyGroup>
-
-  <!-- Keep GenerateDocumentationFile=true (Common.props) so IDE0005 runs on build (roslyn#41640), but enforce CS1591
-       (mandatory XML docs on public symbols) only for packable libraries whose consumers read the XML doc file.
-       Non-packable projects, executables and dotnet tools stay free of forced XML comment boilerplate. -->
-  <PropertyGroup Condition="'$(IsPackable)' != 'true' or '$(OutputType)' == 'Exe' or '$(PackAsTool)' == 'true'">
-    <NoWarn>$(NoWarn);CS1591</NoWarn>
-  </PropertyGroup>
 </Project>

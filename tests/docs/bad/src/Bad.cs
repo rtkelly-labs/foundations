@@ -16,6 +16,9 @@ public static class Bad
         // Inline comment line two.
         // Inline comment line three.
         // Inline comment line four crosses the inline budget.
-        return 0;
+        /* docs/missing.md#gone */
+        return 0; // docs/missing.md#gone
     }
+
+    // ----
 }

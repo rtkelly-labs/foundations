@@ -12,5 +12,6 @@ export function badWidget(): number {
   // Inline line two.
   // Inline line three.
   // Inline line four crosses the inline budget.
-  return 0;
+  /* docs/missing.md#gone */
+  return 0; // docs/missing.md#gone
 }

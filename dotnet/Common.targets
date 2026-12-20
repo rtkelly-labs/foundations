@@ -20,6 +20,13 @@
     </ItemGroup>
   </Target>
 
+  <!-- Keep GenerateDocumentationFile=true (Common.props) so IDE0005 runs on build (roslyn#41640), but enforce CS1591
+       (mandatory XML docs on public symbols) only for packable libraries whose consumers read the XML doc file.
+       Evaluated here (after the project file) so any IsPackable=true override is seen. -->
+  <PropertyGroup Condition="'$(IsPackable)' != 'true' or '$(OutputType)' == 'Exe' or '$(OutputType)' == 'WinExe' or '$(PackAsTool)' == 'true'">
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+
   <!-- `dotnet pack` with NuGet's pack, not Paket's, when the Build group lists Common.Pack.targets (see that file). -->
   <Import Project="$(MSBuildThisFileDirectory)Common.Pack.targets" Condition="Exists('$(MSBuildThisFileDirectory)Common.Pack.targets')" />
 </Project>
