@@ -1039,6 +1039,20 @@ jobs:
             exit 1
           fi
 
+  # Extension and filename rules: no shell or PowerShell scripts, and only the repo's language stack under scripts/.
+  lint:
+    name: lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Lint file extensions and naming conventions
+        uses: ls-lint/action@a87c5eb4fb26d7af1bd0adba203dd1e76f7e94eb # v2.3.2
+
   # Squash merges take the pull request title as the commit subject, so it follows Conventional Commits.
   pr-title:
     name: pr-title
@@ -1075,6 +1089,7 @@ jobs:
       - templates
       - template-builds
       - template-idempotency
+      - lint
       - pr-title
     runs-on: ubuntu-latest
     timeout-minutes: 5
