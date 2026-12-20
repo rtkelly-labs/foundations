@@ -35,7 +35,19 @@ already says. A repository can change a budget in `.docs-check.json` when a file
 - A relative link may not leave the repository (DC001). Link another repository by its `https://` URL.
 - A relative link must point at a file that exists (DC002). Links starting with `/` are treated as site routes and
   not checked.
+- A `#heading` anchor in a relative Markdown link or C# comment must match a heading in the target file (DC009).
 - Public repositories never link to private ones.
+
+## Code comments
+
+Code expresses what happens; short examples (`<code>...</code>` blocks, such as Proofmark claims) show behaviour; deep
+design rationale lives in `docs/`.
+
+- Keep XML doc prose (`<summary>`, `<remarks>`) to a narrow paragraph of at most 4 lines and inline `//` comment runs
+  to at most 3 lines (DC011). `<code>` and `<example>` blocks are exempt.
+- Any `docs/<topic>.md` link in a C# comment must exist in the repository (DC012) and include a `#heading` anchor to
+  narrow context (DC010) that matches a heading in the target file (DC009).
+- Configure `comments` (`include`, `maxXmlProseLines`, `maxInlineLines`, `requireHeadingAnchor`) in `.docs-check.json`.
 
 ## Issues and pull requests
 
