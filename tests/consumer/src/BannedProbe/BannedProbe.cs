@@ -11,5 +11,6 @@ internal static class Batch
         _ = items.RemoveAll(static item => item == 0);
     }
 
-    internal static (JsonObject, JsonArray) HandBuiltJson() => (new JsonObject(), new JsonArray());
+    internal static (JsonNode?, JsonObject, JsonArray, JsonValue) HandBuiltJson() =>
+        (JsonNode.Parse("{}"), new JsonObject(), new JsonArray(), JsonValue.Create(1));
 }

@@ -47,7 +47,10 @@ P:System.DateTime.Today;Use TimeProvider.GetLocalNow().Date from an injected Tim
 P:System.DateTimeOffset.Now;Use TimeProvider.GetLocalNow() from an injected TimeProvider instead of DateTimeOffset.Now.
 P:System.DateTimeOffset.UtcNow;Use TimeProvider.GetUtcNow() from an injected TimeProvider instead of DateTimeOffset.UtcNow.
 
-# Ban hand-building JSON DOM trees in favour of typed System.Text.Json DTOs with [JsonSerializable].
-# For genuinely dynamic JSON (e.g. arbitrary schema patches or untyped payloads), add a reasoned .editorconfig override.
-T:System.Text.Json.Nodes.JsonObject;Use typed System.Text.Json DTOs with [JsonSerializable] instead of hand-building JsonObject.
-T:System.Text.Json.Nodes.JsonArray;Use typed System.Text.Json DTOs with [JsonSerializable] instead of hand-building JsonArray.
+# Ban the mutable System.Text.Json.Nodes DOM altogether in favour of typed System.Text.Json DTOs with [JsonSerializable].
+# For genuinely dynamic JSON, require a specific, localized #pragma warning disable RS0030 (with reason and restore)
+# at the call site rather than a broad file/project suppression.
+T:System.Text.Json.Nodes.JsonNode;Use typed System.Text.Json DTOs with [JsonSerializable] instead of JsonNode; dynamic exceptions require an inline #pragma RS0030 override with reason.
+T:System.Text.Json.Nodes.JsonObject;Use typed System.Text.Json DTOs with [JsonSerializable] instead of JsonObject; dynamic exceptions require an inline #pragma RS0030 override with reason.
+T:System.Text.Json.Nodes.JsonArray;Use typed System.Text.Json DTOs with [JsonSerializable] instead of JsonArray; dynamic exceptions require an inline #pragma RS0030 override with reason.
+T:System.Text.Json.Nodes.JsonValue;Use typed System.Text.Json DTOs with [JsonSerializable] instead of JsonValue; dynamic exceptions require an inline #pragma RS0030 override with reason.
