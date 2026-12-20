@@ -1,1 +1,4 @@
-{ "forbid": [{ "pattern": "private-org/secret-notes", "message": "names a private repository" }] }
+{
+  "forbid": [{ "pattern": "private-org/secret-notes", "message": "names a private repository" }],
+  "comments": { "include": ["src/**/*.{cs,ts,tsx,js,jsx}"] }
+}

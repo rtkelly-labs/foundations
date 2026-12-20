@@ -20,6 +20,14 @@ public static class Sample
         // Line one of a narrow inline comment.
         // Line two stays within the budget.
         // Line three is still allowed.
-        return a + b;
+        const string raw = """
+            // docs/missing.md
+            // ======== not a banner ========
+            """;
+        const string verbatim = @"
+            // docs/missing.md
+            /// <summary>TODO not a real summary</summary>
+            ";
+        return a + b + raw.Length + verbatim.Length;
     }
 }

@@ -13,5 +13,10 @@
 export function format(value: number): string {
   // Narrow inline note line one.
   // Line two stays within the budget.
-  return String(value);
+  const template = `
+    // docs/missing.md
+    // ======== not a banner ========
+    ${value}
+  `;
+  return String(value) + template;
 }

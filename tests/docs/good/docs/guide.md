@@ -1,6 +1,11 @@
 # Guide
 
-How to use it. [Site route](/docs/install) and [anchor](#guide).
+How to use it. [Site route](/docs/install), [anchor](#guide) and [setext](#setext-section).
+
+Setext section
+--------------
+
+Setext headings produce anchors too.
 
 A [versioned page](topic(v2).md) and a [reference link][adr].
 

@@ -445,15 +445,59 @@ internal sealed class Config
         return null;
     }
 
-    /// <summary>A glob as a regex: <c>**</c> crosses folders, <c>*</c> and <c>?</c> do not.</summary>
-    public static Regex Glob(string glob)
+    /// <summary>A glob as a regex: <c>**</c> crosses folders, <c>*</c> and <c>?</c> do not, and <c>{a,b}</c> matches alternatives.</summary>
+    public static Regex Glob(string glob) => new($"^{GlobPattern(glob.Replace('\\', '/'))}$", RegexOptions.CultureInvariant);
+
+    private static string GlobPattern(string glob)
     {
-        var pattern = Regex.Escape(glob.Replace('\\', '/'))
-            .Replace(@"\*\*/", "(.*/)?", StringComparison.Ordinal)
-            .Replace(@"\*\*", ".*", StringComparison.Ordinal)
-            .Replace(@"\*", "[^/]*", StringComparison.Ordinal)
-            .Replace(@"\?", "[^/]", StringComparison.Ordinal);
-        return new Regex($"^{pattern}$", RegexOptions.CultureInvariant);
+        var sb = new StringBuilder(glob.Length * 2);
+        for (var i = 0; i < glob.Length; i++)
+        {
+            if (glob[i] == '*' && i + 1 < glob.Length && glob[i + 1] == '*')
+            {
+                if (i + 2 < glob.Length && glob[i + 2] == '/')
+                {
+                    _ = sb.Append("(.*/)?");
+                    i += 2;
+                }
+                else
+                {
+                    _ = sb.Append(".*");
+                    i++;
+                }
+
+                continue;
+            }
+
+            if (glob[i] == '*')
+            {
+                _ = sb.Append("[^/]*");
+                continue;
+            }
+
+            if (glob[i] == '?')
+            {
+                _ = sb.Append("[^/]");
+                continue;
+            }
+
+            if (glob[i] == '{')
+            {
+                var relClose = glob.AsSpan(i + 1).IndexOf('}');
+                if (relClose > 0)
+                {
+                    var close = i + 1 + relClose;
+                    var parts = glob[(i + 1)..close].Split(',');
+                    _ = sb.Append("(?:").Append(string.Join('|', parts.Select(GlobPattern))).Append(')');
+                    i = close;
+                    continue;
+                }
+            }
+
+            _ = sb.Append(Regex.Escape(glob[i].ToString()));
+        }
+
+        return sb.ToString();
     }
 }
 
@@ -461,13 +505,258 @@ internal static partial class CodeComments
 {
     public static void Check(string file, string text, CommentConfig config, List<Finding> findings, Action<string, int, string> checkDocLink)
     {
-        if (file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
+        var isCSharp = file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase);
+        var masked = MaskStrings(text, isCSharp);
+        if (isCSharp)
         {
-            CheckCSharp(file, text, config, findings, checkDocLink);
+            CheckCSharp(file, masked, config, findings, checkDocLink);
             return;
         }
 
-        CheckJsTs(file, text, config, findings, checkDocLink);
+        CheckJsTs(file, masked, config, findings, checkDocLink);
+    }
+
+    /// <summary>Replaces characters inside string and template literals with spaces while preserving line numbers and comments.</summary>
+    private static string MaskStrings(string text, bool isCSharp)
+    {
+        var src = text.Replace("\r\n", "\n", StringComparison.Ordinal);
+        var sb = new StringBuilder(src.Length);
+        var templateBraces = new Stack<int>();
+        var inTemplate = false;
+
+        for (var i = 0; i < src.Length; i++)
+        {
+            if (inTemplate)
+            {
+                var tc = src[i];
+                if (tc == '\n')
+                {
+                    _ = sb.Append('\n');
+                }
+                else if (tc == '\\' && i + 1 < src.Length)
+                {
+                    _ = sb.Append(' ');
+                    i++;
+                    _ = sb.Append(src[i] == '\n' ? '\n' : ' ');
+                }
+                else if (tc == '$' && i + 1 < src.Length && src[i + 1] == '{')
+                {
+                    _ = sb.Append("${");
+                    i++;
+                    templateBraces.Push(0);
+                    inTemplate = false;
+                }
+                else if (tc == '`')
+                {
+                    _ = sb.Append(' ');
+                    inTemplate = false;
+                }
+                else
+                {
+                    _ = sb.Append(' ');
+                }
+
+                continue;
+            }
+
+            var c = src[i];
+
+            if (templateBraces.Count > 0)
+            {
+                if (c == '{')
+                {
+                    templateBraces.Push(templateBraces.Pop() + 1);
+                    _ = sb.Append(c);
+                    continue;
+                }
+
+                if (c == '}')
+                {
+                    var depth = templateBraces.Pop();
+                    _ = sb.Append(c);
+                    if (depth == 0)
+                    {
+                        inTemplate = true;
+                    }
+                    else
+                    {
+                        templateBraces.Push(depth - 1);
+                    }
+
+                    continue;
+                }
+            }
+
+            // Line comment: preserve verbatim to end of line.
+            if (c == '/' && i + 1 < src.Length && src[i + 1] == '/')
+            {
+                while (i < src.Length && src[i] != '\n')
+                {
+                    _ = sb.Append(src[i++]);
+                }
+
+                if (i < src.Length)
+                {
+                    _ = sb.Append('\n');
+                }
+
+                continue;
+            }
+
+            // Block comment (including JSDoc): preserve verbatim to closing */.
+            if (c == '/' && i + 1 < src.Length && src[i + 1] == '*')
+            {
+                _ = sb.Append("/*");
+                i += 2;
+                while (i < src.Length)
+                {
+                    if (src[i] == '*' && i + 1 < src.Length && src[i + 1] == '/')
+                    {
+                        _ = sb.Append("*/");
+                        i++;
+                        break;
+                    }
+
+                    _ = sb.Append(src[i++]);
+                }
+
+                continue;
+            }
+
+            if (isCSharp)
+            {
+                // C# raw string literal: optional $... followed by 3+ quotes.
+                var rawPos = i;
+                while (rawPos < src.Length && src[rawPos] == '$')
+                {
+                    rawPos++;
+                }
+
+                var quoteStart = rawPos;
+                while (rawPos < src.Length && src[rawPos] == '"')
+                {
+                    rawPos++;
+                }
+
+                var quoteCount = rawPos - quoteStart;
+                if (quoteCount >= 3)
+                {
+                    for (var k = i; k < rawPos; k++)
+                    {
+                        _ = sb.Append(' ');
+                    }
+
+                    i = rawPos;
+                    while (i < src.Length)
+                    {
+                        if (src[i] == '"')
+                        {
+                            var run = 0;
+                            while (i + run < src.Length && src[i + run] == '"')
+                            {
+                                run++;
+                            }
+
+                            for (var k = 0; k < run; k++)
+                            {
+                                _ = sb.Append(' ');
+                            }
+
+                            i += run;
+                            if (run >= quoteCount)
+                            {
+                                i--;
+                                break;
+                            }
+
+                            continue;
+                        }
+
+                        _ = sb.Append(src[i] == '\n' ? '\n' : ' ');
+                        i++;
+                    }
+
+                    continue;
+                }
+
+                // C# verbatim string literal: @", $@", @$"
+                var verbatimPrefix = (c == '@' && i + 1 < src.Length && src[i + 1] == '"') ? 2
+                    : ((c == '$' && i + 2 < src.Length && src[i + 1] == '@' && src[i + 2] == '"')
+                        || (c == '@' && i + 2 < src.Length && src[i + 1] == '$' && src[i + 2] == '"')) ? 3
+                    : 0;
+                if (verbatimPrefix > 0)
+                {
+                    for (var k = 0; k < verbatimPrefix; k++)
+                    {
+                        _ = sb.Append(' ');
+                    }
+
+                    i += verbatimPrefix;
+                    while (i < src.Length)
+                    {
+                        if (src[i] == '"')
+                        {
+                            _ = sb.Append(' ');
+                            if (i + 1 < src.Length && src[i + 1] == '"')
+                            {
+                                _ = sb.Append(' ');
+                                i += 2;
+                                continue;
+                            }
+
+                            break;
+                        }
+
+                        _ = sb.Append(src[i] == '\n' ? '\n' : ' ');
+                        i++;
+                    }
+
+                    continue;
+                }
+            }
+            else if (c == '`')
+            {
+                _ = sb.Append(' ');
+                inTemplate = true;
+                continue;
+            }
+
+            // Single-line string or char literal.
+            if (c is '"' or '\'')
+            {
+                var quote = c;
+                _ = sb.Append(' ');
+                i++;
+                while (i < src.Length && src[i] != '\n')
+                {
+                    if (src[i] == '\\' && i + 1 < src.Length && src[i + 1] != '\n')
+                    {
+                        _ = sb.Append("  ");
+                        i += 2;
+                        continue;
+                    }
+
+                    _ = sb.Append(' ');
+                    if (src[i] == quote)
+                    {
+                        break;
+                    }
+
+                    i++;
+                }
+
+                if (i < src.Length && src[i] == '\n')
+                {
+                    _ = sb.Append('\n');
+                }
+
+                continue;
+            }
+
+            _ = sb.Append(c);
+        }
+
+        return sb.ToString();
     }
 
     private static void CheckCSharp(string file, string text, CommentConfig config, List<Finding> findings, Action<string, int, string> checkDocLink)
@@ -870,13 +1159,27 @@ internal static partial class Markdown
         return string.Join('\n', lines);
     }
 
-    /// <summary>GitHub-style heading anchors for every ATX heading outside fenced code blocks.</summary>
+    /// <summary>GitHub-style heading anchors for every ATX and Setext heading outside fenced code blocks.</summary>
     public static HashSet<string> Headings(string text)
     {
         var lines = text.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
         var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         string? fence = null;
+
+        void AddHeading(string rawHeading)
+        {
+            var baseSlug = Slug(rawHeading);
+            if (baseSlug.Length == 0)
+            {
+                return;
+            }
+
+            var slug = counts.TryGetValue(baseSlug, out var seen) ? $"{baseSlug}-{seen}" : baseSlug;
+            counts[baseSlug] = seen + 1;
+            _ = result.Add(slug);
+        }
+
         for (var i = 0; i < lines.Length; i++)
         {
             var trimmed = lines[i].TrimStart();
@@ -896,20 +1199,21 @@ internal static partial class Markdown
                 continue;
             }
 
-            if (AtxHeading().Match(lines[i]) is not { Success: true } match)
+            if (AtxHeading().Match(lines[i]) is { Success: true } match)
             {
+                AddHeading(match.Groups[1].Value);
                 continue;
             }
 
-            var baseSlug = Slug(match.Groups[1].Value);
-            if (baseSlug.Length == 0)
+            if (trimmed.Length > 0
+                && !trimmed.StartsWith('>', StringComparison.Ordinal)
+                && !ListItem().IsMatch(trimmed)
+                && i + 1 < lines.Length
+                && SetextUnderline().IsMatch(lines[i + 1]))
             {
-                continue;
+                AddHeading(trimmed);
+                i++;
             }
-
-            var slug = counts.TryGetValue(baseSlug, out var seen) ? $"{baseSlug}-{seen}" : baseSlug;
-            counts[baseSlug] = seen + 1;
-            _ = result.Add(slug);
         }
 
         return result;
@@ -937,6 +1241,12 @@ internal static partial class Markdown
 
     [GeneratedRegex(@"^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$")]
     private static partial Regex AtxHeading();
+
+    [GeneratedRegex(@"^\s{0,3}(?:=+|-+)\s*$")]
+    private static partial Regex SetextUnderline();
+
+    [GeneratedRegex(@"^(?:[-*+]|\d+[.)])\s+")]
+    private static partial Regex ListItem();
 
     [GeneratedRegex(@"\[([^\]]+)\]\([^)]+\)")]
     private static partial Regex InlineLink();
