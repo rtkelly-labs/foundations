@@ -40,14 +40,16 @@ already says. A repository can change a budget in `.docs-check.json` when a file
 
 ## Code comments
 
-Code expresses what happens; short examples (`<code>...</code>` blocks, such as Proofmark claims) show behaviour; deep
-design rationale lives in `docs/`.
+Code expresses what happens; short examples (C# `<code>...</code>` Proofmark claims, JSDoc `@example` blocks) show
+behaviour; deep design rationale lives in `docs/`. Applies to tracked `src/**/*.cs` and `src/**/*.{ts,tsx,js,jsx}`.
 
-- Keep XML doc prose (`<summary>`, `<remarks>`) to a narrow paragraph of at most 4 lines and inline `//` comment runs
-  to at most 3 lines (DC011). `<code>` and `<example>` blocks are exempt.
-- Any `docs/<topic>.md` link in a C# comment must exist in the repository (DC012) and include a `#heading` anchor to
+- Keep doc-comment prose (C# `<summary>`/`<remarks>`, JSDoc summary) to a narrow paragraph of at most 4 lines and
+  inline `//` runs to at most 3 lines (DC011). `<code>`, `<example>`, `@example` and fenced blocks are exempt.
+- Any `docs/<topic>.md` link in a code comment must exist in the repository (DC012) and include a `#heading` anchor to
   narrow context (DC010) that matches a heading in the target file (DC009).
-- Configure `comments` (`include`, `maxXmlProseLines`, `maxInlineLines`, `requireHeadingAnchor`) in `.docs-check.json`.
+- Avoid ASCII divider banners (`// ====`, `// ----`) and placeholder or default-template doc summaries (`TODO`, `TBD`,
+  `Initializes a new instance of ...`) (DC013).
+- Configure `comments` (`include`, `maxDocProseLines`, `maxInlineLines`, `requireHeadingAnchor`) in `.docs-check.json`.
 
 ## Issues and pull requests
 

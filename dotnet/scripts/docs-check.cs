@@ -4,14 +4,15 @@
 // Usage:
 //   dotnet run <path>/docs-check.cs -- [<repo root>] [--strict] [--github] [--config <path>]
 //
-// Reads the files git tracks (*.md, *.mdx, *.cs), so ignored and generated files are never checked. Errors fail the
-// run; warnings fail it only with --strict. --github also prints workflow annotations. The optional config, by default
-// `.docs-check.json` at the root, can ignore paths, change budgets, configure comment checks and forbid text:
+// Reads the files git tracks (*.md, *.mdx, *.cs, *.ts, *.tsx, *.js, *.jsx), so ignored and generated files are never
+// checked. Errors fail the run; warnings fail it only with --strict. --github also prints workflow annotations. The
+// optional config, by default `.docs-check.json` at the root, can ignore paths, change budgets, configure comment
+// checks and forbid text:
 //
 //   {
 //     "ignore": ["specs/**", "CHANGELOG.md"],
 //     "budgets": { "README.md": 1200, "docs/**": 2500 },
-//     "comments": { "include": ["src/**/*.cs"], "maxXmlProseLines": 4, "maxInlineLines": 3, "requireHeadingAnchor": true },
+//     "comments": { "include": ["src/**/*.cs", "src/**/*.{ts,tsx,js,jsx}"], "maxDocProseLines": 4, "maxInlineLines": 3, "requireHeadingAnchor": true },
 //     "forbid": [{ "pattern": "example-org/private-repo", "message": "never link the private notes repo" }]
 //   }
 //
@@ -26,8 +27,9 @@
 //   DC008 error    the config cannot be read
 //   DC009 error    a #heading anchor in a link does not exist in the target Markdown file
 //   DC010 warning  a code comment links to a doc file without a #heading anchor to narrow context
-//   DC011 warning  a C# comment prose block exceeds its narrow-paragraph line budget (<code>/<example> blocks exempt)
-//   DC012 error    a doc link in a C# comment leaves the repository or points at a missing file
+//   DC011 warning  a code comment prose block exceeds its narrow-paragraph line budget (code/example blocks exempt)
+//   DC012 error    a doc link in a code comment leaves the repository or points at a missing file
+//   DC013 warning  comment boilerplate or divider noise (ASCII banners, TODO/TBD or default-template doc summaries)
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
@@ -131,7 +133,7 @@ foreach (var file in files)
     }
 }
 
-var codeFiles = Tracked(root, "*.cs")
+var codeFiles = Tracked(root, "*.cs", "*.ts", "*.tsx", "*.js", "*.jsx")
     .Where(f => !config.Ignored(f) && config.Comments.Matches(f))
     .ToList();
 
@@ -307,9 +309,16 @@ internal sealed record Forbidden(Regex Regex, string Message);
 
 internal sealed class CommentConfig
 {
-    private readonly List<Regex> include = [Config.Glob("src/**/*.cs")];
+    private readonly List<Regex> include =
+    [
+        Config.Glob("src/**/*.cs"),
+        Config.Glob("src/**/*.ts"),
+        Config.Glob("src/**/*.tsx"),
+        Config.Glob("src/**/*.js"),
+        Config.Glob("src/**/*.jsx"),
+    ];
 
-    public int MaxXmlProseLines { get; set; } = 4;
+    public int MaxDocProseLines { get; set; } = 4;
 
     public int MaxInlineLines { get; set; } = 3;
 
@@ -375,9 +384,13 @@ internal sealed class Config
                         config.Comments.SetInclude(inc.EnumerateArray().Select(e => e.GetString()!));
                     }
 
-                    if (cm.TryGetProperty("maxXmlProseLines", out var xmlMax))
+                    if (cm.TryGetProperty("maxDocProseLines", out var docMax))
                     {
-                        config.Comments.MaxXmlProseLines = xmlMax.GetInt32();
+                        config.Comments.MaxDocProseLines = docMax.GetInt32();
+                    }
+                    else if (cm.TryGetProperty("maxXmlProseLines", out var xmlMax))
+                    {
+                        config.Comments.MaxDocProseLines = xmlMax.GetInt32();
                     }
 
                     if (cm.TryGetProperty("maxInlineLines", out var inlineMax))
@@ -448,6 +461,17 @@ internal static partial class CodeComments
 {
     public static void Check(string file, string text, CommentConfig config, List<Finding> findings, Action<string, int, string> checkDocLink)
     {
+        if (file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
+        {
+            CheckCSharp(file, text, config, findings, checkDocLink);
+            return;
+        }
+
+        CheckJsTs(file, text, config, findings, checkDocLink);
+    }
+
+    private static void CheckCSharp(string file, string text, CommentConfig config, List<Finding> findings, Action<string, int, string> checkDocLink)
+    {
         var lines = text.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
         var inProseTag = false;
         var proseStartLine = 0;
@@ -459,14 +483,14 @@ internal static partial class CodeComments
 
         void FlushProse()
         {
-            if (config.MaxXmlProseLines > 0 && proseLines > config.MaxXmlProseLines)
+            if (config.MaxDocProseLines > 0 && proseLines > config.MaxDocProseLines)
             {
                 findings.Add(new(
                     file,
                     proseStartLine,
                     "DC011",
                     Severity.Warning,
-                    $"XML doc prose is {proseLines} lines (budget {config.MaxXmlProseLines}); keep a narrow paragraph, show behaviour with <code> examples, and link to docs/<topic>.md#<heading>"));
+                    $"XML doc prose is {proseLines} lines (budget {config.MaxDocProseLines}); keep a narrow paragraph, show behaviour with <code> examples, and link to docs/<topic>.md#<heading>"));
             }
 
             inProseTag = false;
@@ -535,6 +559,11 @@ internal static partial class CodeComments
                     var withoutTags = XmlTag().Replace(body, string.Empty).Trim();
                     if (withoutTags.Length > 0)
                     {
+                        if (proseLines == 0)
+                        {
+                            CheckBoilerplateDoc(file, lineNumber, withoutTags, findings);
+                        }
+
                         proseLines++;
                     }
                 }
@@ -573,6 +602,13 @@ internal static partial class CodeComments
                     checkDocLink(file, lineNumber, match.Groups[1].Value);
                 }
 
+                if (IsBanner(body))
+                {
+                    findings.Add(new(file, lineNumber, "DC013", Severity.Warning, "ASCII divider banner comment; let structure and headings carry organisation"));
+                    FlushInline();
+                    continue;
+                }
+
                 if (IsDirective(body))
                 {
                     FlushInline();
@@ -599,14 +635,203 @@ internal static partial class CodeComments
         FlushInline();
     }
 
+    private static void CheckJsTs(string file, string text, CommentConfig config, List<Finding> findings, Action<string, int, string> checkDocLink)
+    {
+        var lines = text.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
+        var inJsDoc = false;
+        var jsDocStartLine = 0;
+        var jsDocProseLines = 0;
+        var jsDocInTag = false;
+        var jsDocInFence = false;
+        var inlineStartLine = 0;
+        var inlineRun = 0;
+
+        void FlushJsDoc()
+        {
+            if (config.MaxDocProseLines > 0 && jsDocProseLines > config.MaxDocProseLines)
+            {
+                findings.Add(new(
+                    file,
+                    jsDocStartLine,
+                    "DC011",
+                    Severity.Warning,
+                    $"JSDoc prose is {jsDocProseLines} lines (budget {config.MaxDocProseLines}); keep a narrow paragraph, show behaviour with @example blocks, and link to docs/<topic>.md#<heading>"));
+            }
+
+            inJsDoc = false;
+            jsDocProseLines = 0;
+            jsDocInTag = false;
+            jsDocInFence = false;
+        }
+
+        void FlushInline()
+        {
+            if (config.MaxInlineLines > 0 && inlineRun > config.MaxInlineLines)
+            {
+                findings.Add(new(
+                    file,
+                    inlineStartLine,
+                    "DC011",
+                    Severity.Warning,
+                    $"inline comment is {inlineRun} lines (budget {config.MaxInlineLines}); keep it to a narrow paragraph or move design notes to docs/<topic>.md#<heading>"));
+            }
+
+            inlineRun = 0;
+        }
+
+        for (var i = 0; i < lines.Length; i++)
+        {
+            var lineNumber = i + 1;
+            var trimmed = lines[i].TrimStart();
+
+            if (!inJsDoc && trimmed.StartsWith("/**", StringComparison.Ordinal))
+            {
+                FlushInline();
+                inJsDoc = true;
+                jsDocStartLine = lineNumber;
+                jsDocProseLines = 0;
+                jsDocInTag = false;
+                jsDocInFence = false;
+
+                var body = trimmed[3..];
+                var closesOnSameLine = body.Contains("*/", StringComparison.Ordinal);
+                if (closesOnSameLine)
+                {
+                    body = body[..body.IndexOf("*/", StringComparison.Ordinal)];
+                }
+
+                body = body.Trim();
+                foreach (Match match in DocRef().Matches(body))
+                {
+                    checkDocLink(file, lineNumber, match.Groups[1].Value);
+                }
+
+                if (body.Length > 0 && !body.StartsWith('@', StringComparison.Ordinal))
+                {
+                    CheckBoilerplateDoc(file, lineNumber, body, findings);
+                    jsDocProseLines++;
+                }
+
+                if (closesOnSameLine)
+                {
+                    FlushJsDoc();
+                }
+
+                continue;
+            }
+
+            if (inJsDoc)
+            {
+                var closeIdx = trimmed.IndexOf("*/", StringComparison.Ordinal);
+                var segment = closeIdx >= 0 ? trimmed[..closeIdx] : trimmed;
+                var body = segment.TrimStart('*').Trim();
+
+                foreach (Match match in DocRef().Matches(body))
+                {
+                    checkDocLink(file, lineNumber, match.Groups[1].Value);
+                }
+
+                if (body.StartsWith("```", StringComparison.Ordinal))
+                {
+                    jsDocInFence = !jsDocInFence;
+                }
+                else if (!jsDocInFence)
+                {
+                    if (body.StartsWith('@', StringComparison.Ordinal))
+                    {
+                        jsDocInTag = true;
+                    }
+                    else if (!jsDocInTag && body.Length > 0)
+                    {
+                        if (jsDocProseLines == 0)
+                        {
+                            CheckBoilerplateDoc(file, lineNumber, body, findings);
+                        }
+
+                        jsDocProseLines++;
+                    }
+                }
+
+                if (closeIdx >= 0)
+                {
+                    FlushJsDoc();
+                }
+
+                continue;
+            }
+
+            if (trimmed.StartsWith("//", StringComparison.Ordinal))
+            {
+                var body = trimmed[2..].Trim();
+                foreach (Match match in DocRef().Matches(body))
+                {
+                    checkDocLink(file, lineNumber, match.Groups[1].Value);
+                }
+
+                if (IsBanner(body))
+                {
+                    findings.Add(new(file, lineNumber, "DC013", Severity.Warning, "ASCII divider banner comment; let structure and headings carry organisation"));
+                    FlushInline();
+                    continue;
+                }
+
+                if (IsDirective(body))
+                {
+                    FlushInline();
+                    continue;
+                }
+
+                if (inlineRun == 0)
+                {
+                    inlineStartLine = lineNumber;
+                }
+
+                inlineRun++;
+                continue;
+            }
+
+            FlushInline();
+        }
+
+        if (inJsDoc)
+        {
+            FlushJsDoc();
+        }
+
+        FlushInline();
+    }
+
+    private static void CheckBoilerplateDoc(string file, int line, string firstLine, List<Finding> findings)
+    {
+        if (BoilerplateDoc().IsMatch(firstLine))
+        {
+            findings.Add(new(file, line, "DC013", Severity.Warning, $"boilerplate or placeholder doc summary: '{firstLine}'; state the contract or remove it"));
+        }
+    }
+
+    private static bool IsBanner(string body) => BannerRule().IsMatch(body);
+
     private static bool IsDirective(string body) =>
         body.StartsWith("Stryker ", StringComparison.OrdinalIgnoreCase)
         || body.StartsWith("<auto-generated", StringComparison.OrdinalIgnoreCase)
         || body.StartsWith("ReSharper ", StringComparison.OrdinalIgnoreCase)
-        || body.StartsWith("#:", StringComparison.Ordinal);
+        || body.StartsWith("#:", StringComparison.Ordinal)
+        || body.StartsWith("eslint-", StringComparison.OrdinalIgnoreCase)
+        || body.StartsWith("@ts-", StringComparison.OrdinalIgnoreCase)
+        || body.StartsWith("biome-ignore", StringComparison.OrdinalIgnoreCase)
+        || body.StartsWith("prettier-ignore", StringComparison.OrdinalIgnoreCase)
+        || body.StartsWith("istanbul ignore", StringComparison.OrdinalIgnoreCase)
+        || body.StartsWith("v8 ignore", StringComparison.OrdinalIgnoreCase)
+        || body.StartsWith("c8 ignore", StringComparison.OrdinalIgnoreCase);
 
     [GeneratedRegex(@"<[^>]+>")]
     private static partial Regex XmlTag();
+
+    [GeneratedRegex(@"^(?:(?:TODO|TBD|FIXME)\b|Initializes a new instance of\b)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex BoilerplateDoc();
+
+    [GeneratedRegex(@"^(?:[=\-*#~]{6,}|[=\-*#~]{4,}\s+\S.*?\s+[=\-*#~]{4,})$", RegexOptions.CultureInvariant)]
+    private static partial Regex BannerRule();
 
     [GeneratedRegex(@"(?<![A-Za-z0-9_./:-])((?:\.\./)*docs/[A-Za-z0-9_./()-]+\.mdx?(?:#[A-Za-z0-9_.-]+)?)", RegexOptions.CultureInvariant)]
     private static partial Regex DocRef();
