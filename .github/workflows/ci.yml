@@ -82,6 +82,23 @@ jobs:
             echo "::error::Expected exactly RS0030, got: ${codes}"
             exit 1
           fi
+      - name: CS1591 is suppressed for non-packable projects and enforced for packable libraries
+        run: |
+          set -euo pipefail
+          dotnet build src/DocsProbe -c Release -t:Rebuild
+          log="${RUNNER_TEMP}/docs-probe.log"
+          if dotnet build src/DocsProbe -c Release -t:Rebuild -p:DocsProbePackable=true > "${log}" 2>&1; then
+            echo "::error::Packable DocsProbe built despite missing XML documentation."
+            exit 1
+          fi
+          codes="$(grep -oE 'error CS[0-9]+' "${log}" | sort -u | tr '\n' ' ')"
+          echo "Errors: ${codes}"
+          if [ "${codes}" != "error CS1591 " ]; then
+            cat "${log}"
+            echo "::error::Expected exactly CS1591, got: ${codes}"
+            exit 1
+          fi
+          dotnet build src/DocsProbe -c Release -t:Rebuild -p:DocsProbePackable=true -p:OutputType=WinExe
       - name: The coverage ratchet holds a floor coverage supports
         run: dotnet run ../../dotnet/scripts/coverage-floor.cs -- coverage/coverage.a.json coverage/coverage.b.json
       - name: The coverage ratchet rejects a floor above coverage
@@ -423,7 +440,7 @@ jobs:
             exit 1
           fi
           echo "${out}"
-          for rule in DC001 DC002 DC003 DC005 DC006 DC007; do
+          for rule in DC001 DC002 DC003 DC005 DC006 DC007 DC009 DC010 DC011 DC012 DC013; do
             grep -q "${rule}" <<< "${out}" || { echo "::error::${rule} did not fire."; exit 1; }
           done
 

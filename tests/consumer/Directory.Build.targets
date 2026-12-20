@@ -1,3 +1,6 @@
 <Project>
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'DocsProbe' and '$(DocsProbePackable)' == 'true'">
+    <IsPackable>true</IsPackable>
+  </PropertyGroup>
   <Import Project="$(MSBuildThisFileDirectory)../../dotnet/Common.targets" />
 </Project>
