@@ -1,4 +1,8 @@
 {
-  "ignore": ["tests/docs/**"],
-  "budgets": { "README.md": 1200 }
+  "ignore": [
+    "tests/docs/**"
+  ],
+  "budgets": {
+    "README.md": 1200
+  }
 }

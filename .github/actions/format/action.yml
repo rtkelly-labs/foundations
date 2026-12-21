@@ -1,0 +1,10 @@
+name: Check tracked file formatting
+description: Check JSON, YAML and text layout using the same formatter as local builds.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      working-directory: ${{ github.workspace }}
+      run: |
+        npm ci --prefix "$GITHUB_ACTION_PATH" --ignore-scripts --no-audit --no-fund
+        node "$GITHUB_ACTION_PATH/format.mjs" --check
