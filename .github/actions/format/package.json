@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
+    "jsonc-parser": "3.3.1",
     "prettier": "3.10.3",
     "yaml": "2.9.1"
   }

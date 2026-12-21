@@ -3,4 +3,3 @@ templates/** -repo-format
 tests/consumer/coverage/** -repo-format
 tests/consumer/matrix/fixtures/** -repo-format
 tests/docs/** -repo-format
-package-lock.json -repo-format

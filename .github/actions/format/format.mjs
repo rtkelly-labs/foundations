@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { lstatSync, readFileSync, writeFileSync } from "node:fs";
 import { isDeepStrictEqual, TextDecoder } from "node:util";
+import * as jsonc from "jsonc-parser";
 import { format } from "prettier";
 import { parseAllDocuments } from "yaml";
 
@@ -17,28 +18,36 @@ function yamlValues(text) {
   });
 }
 
-async function layout(path, text) {
-  const input = text.replace(/^\uFEFF/, "");
-  const json = /\.json$/i.test(path);
-  if (json || /\.ya?ml$/i.test(path)) {
-    const parse = json ? JSON.parse : yamlValues;
-    const before = parse(input);
-    const output = await format(input, {
-      parser: json ? "json-stringify" : "yaml",
-      printWidth: 116,
-      embeddedLanguageFormatting: "off",
-    });
-    if (!isDeepStrictEqual(before, parse(output))) throw new Error("Formatting would change a value");
-    return output;
-  }
-
-  // Preserve Markdown hard breaks and whitespace inside MSBuild tasks.
-  return text.replace(/\r\n?/g, "\n").replace(/([^\n])$/, "$1\n");
+function jsoncValue(text) {
+  const errors = [];
+  const value = jsonc.parse(text, errors, { allowTrailingComma: true });
+  if (errors.length) throw new Error(`${jsonc.printParseErrorCode(errors[0].error)} at offset ${errors[0].offset}`);
+  return value;
 }
 
-const structured = /\.(json|ya?ml)$/i;
+async function layout(path, text) {
+  const input = text.replace(/\r\n?/g, "\n");
+  if (!structured.test(path)) return input.replace(/([^\n])$/, "$1\n");
+
+  const source = input.replace(/^\uFEFF/, "");
+  const yaml = /\.ya?ml$/i.test(path);
+  const parse = yaml ? yamlValues : commentedJson.test(path) ? jsoncValue : JSON.parse;
+  const before = parse(source);
+  const output = yaml
+    ? await format(source, { parser: "yaml", printWidth: 116, embeddedLanguageFormatting: "off" })
+    : jsonc.applyEdits(
+        source,
+        jsonc.format(source, undefined, { insertSpaces: true, tabSize: 2, eol: "\n", insertFinalNewline: true }),
+      );
+  if (!isDeepStrictEqual(before, parse(output))) throw new Error("Formatting would change a value");
+  return output;
+}
+
+const structured = /\.(jsonc?|ya?ml)$/i;
+const commentedJson = /\.jsonc$|(^|\/)([jt]sconfig(\.[^/]+)?|\.vscode\/[^/]+)\.json$/i;
+const lockfile = /(^|\/)(pnpm-lock\.yaml|package-lock\.json|npm-shrinkwrap\.json)$/;
 const textFiles =
-  /\.(mdx?|txt|xml|svg|[cf]sproj|vbproj|props|targets|slnx|editorconfig|globalconfig|gitignore|gitattributes)$/i;
+  /\.(mdx?|txt|xml|svg|[cf]sproj|vbproj|props|targets|slnx|editorconfig|globalconfig|gitignore|gitattributes|[cm]?[jt]sx?|css|html|toml)$/i;
 const namedFiles = /(^|\/)(LICENSE|paket\.(dependencies|references))$/;
 const paths = execFileSync("git", ["ls-files", "-z", "--", ":(exclude,attr:-repo-format)**"], {
   encoding: "utf8",
@@ -46,6 +55,7 @@ const paths = execFileSync("git", ["ls-files", "-z", "--", ":(exclude,attr:-repo
 }).split("\0");
 const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 for (const path of paths) {
+  if (lockfile.test(path)) continue;
   if (!structured.test(path) && !textFiles.test(path) && !namedFiles.test(path)) continue;
   if (!lstatSync(path, { throwIfNoEntry: false })?.isFile()) continue;
   try {

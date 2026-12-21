@@ -59,6 +59,21 @@ test("skips untracked, excluded and linked files", (t) => {
   assert.equal(read("bad.case.yaml"), "[");
 });
 
+test("preserves TypeScript config comments and skips workspace lockfiles", (t) => {
+  const { run, read } = checkout(t, {
+    "tsconfig.build.json": '{\n// build only\n"include":["src"],\n}',
+    "pnpm-lock.yaml": "lockfileVersion: '9.0'\n",
+    "package-lock.json": "{}",
+    "index.tsx": "export const App = () => <div />;\r\n",
+  });
+  run("--write", 0);
+  assert.equal(read("tsconfig.build.json"), '{\n  // build only\n  "include": [\n    "src"\n  ],\n}\n');
+  assert.equal(read("pnpm-lock.yaml"), "lockfileVersion: '9.0'\n");
+  assert.equal(read("package-lock.json"), "{}");
+  assert.equal(read("index.tsx"), "export const App = () => <div />;\n");
+  run("--check", 0);
+});
+
 test("invalid documents are reported and preserved", (t) => {
   const { run, read } = checkout(t, { "bad.json": "[1,]", "bad.yaml": "missing: [" });
   for (const mode of ["--check", "--write"]) {

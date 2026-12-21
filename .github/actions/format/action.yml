@@ -4,6 +4,7 @@ runs:
   using: composite
   steps:
     - shell: bash
+      working-directory: ${{ github.workspace }}
       run: |
         npm ci --prefix "$GITHUB_ACTION_PATH" --ignore-scripts --no-audit --no-fund
         node "$GITHUB_ACTION_PATH/format.mjs" --check
