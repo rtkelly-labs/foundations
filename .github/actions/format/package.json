@@ -1,0 +1,9 @@
+{
+  "name": "foundations-format",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "prettier": "3.10.3",
+    "yaml": "2.9.1"
+  }
+}

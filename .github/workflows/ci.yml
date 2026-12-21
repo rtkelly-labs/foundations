@@ -625,7 +625,13 @@ jobs:
           # repo + dotnet-solution + two dotnet-library instances in one repository.
           - { name: monorepo, stack: dotnet, libraries: SampleApp SampleApp.Core, dotnet_archetype: library }
           # A library and its tests on net10.0 and net11.0: Paket's framework list from target_frameworks restores both.
-          - { name: multitarget, stack: dotnet, libraries: SampleApp, dotnet_archetype: library, target_frameworks: "net10.0, net11.0" }
+          - {
+              name: multitarget,
+              stack: dotnet,
+              libraries: SampleApp,
+              dotnet_archetype: library,
+              target_frameworks: "net10.0, net11.0",
+            }
           - { name: vite-ui, stack: ts-ui, archetype: vite-ui, design_system: "true" }
           - { name: vite-ui-plain, stack: ts-ui, archetype: vite-ui, design_system: "false" }
           - { name: next-ui, stack: ts-ui, archetype: next-ui, design_system: "true" }
@@ -1052,6 +1058,10 @@ jobs:
           persist-credentials: false
       - name: Lint file extensions and naming conventions
         uses: ls-lint/action@a87c5eb4fb26d7af1bd0adba203dd1e76f7e94eb # v2.3.2
+
+      - uses: ./.github/actions/format
+      - name: Test tracked file formatting
+        run: node --test .github/actions/format/format.test.mjs
 
   # Squash merges take the pull request title as the commit subject, so it follows Conventional Commits.
   pr-title:
