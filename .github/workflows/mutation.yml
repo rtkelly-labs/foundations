@@ -1,0 +1,254 @@
+name: mutation
+
+# Reusable mutation testing with Stryker.NET: do the tests notice when the code is wrong? A pull request mutates only
+# the lines it changes; a schedule takes a few areas of the code a turn, so a large repository is covered over weeks
+# by jobs that finish. Survivors are listed for a person to read and never fail the run. A run that did not test what
+# it planned to does.
+#
+#   on:
+#     pull_request:
+#     schedule:
+#       - cron: "17 2 * * 6"
+#   jobs:
+#     mutation:
+#       permissions:
+#         contents: read
+#       uses: rtkelly-labs/foundations/.github/workflows/mutation.yml@<sha>
+#       with:
+#         foundations-ref: <sha>   # the same SHA as in `uses:`
+
+on:
+  workflow_call:
+    inputs:
+      foundations-ref:
+        description: The foundations commit to take the script from. Pass the SHA used in `uses:`.
+        type: string
+        required: true
+      config:
+        description: The areas file, relative to the working directory. dotnet/scripts/mutation.cs describes it.
+        type: string
+        default: mutation.json
+      mode:
+        description: >-
+          `changed`, `rotate`, `area` or `all`. Empty means `changed` on a pull request and `rotate` on anything else.
+        type: string
+        default: ""
+      area:
+        description: The area to run, as `<project>/<area>`, for mode `area`.
+        type: string
+        default: ""
+      count:
+        description: How many areas each turn of `rotate` takes. The turn is the week.
+        type: number
+        default: 1
+      scope:
+        description: The scope named in the Diffra metrics payloads. Empty means the repository's name.
+        type: string
+        default: ""
+      stryker-version:
+        description: The dotnet-stryker version to install.
+        type: string
+        default: 5.1.0
+      lfs:
+        description: Fetch Git LFS files, for tests that read them.
+        type: boolean
+        default: false
+      timeout-minutes:
+        description: Timeout for each Stryker run.
+        type: number
+        default: 120
+      working-directory:
+        description: Folder holding global.json and the areas file.
+        type: string
+        default: "."
+
+permissions: {}
+
+env:
+  DOTNET_NOLOGO: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+
+jobs:
+  plan:
+    name: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      entries: ${{ steps.plan.outputs.entries }}
+    env:
+      AREA: ${{ inputs.area }}
+      CONFIG: ${{ inputs.config }}
+      COUNT: ${{ inputs.count }}
+      EVENT: ${{ github.event_name }}
+      MODE: ${{ inputs.mode }}
+      FOLDER: ${{ inputs.working-directory }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: rtkelly-labs/foundations
+          ref: ${{ inputs.foundations-ref }}
+          path: .foundations
+          persist-credentials: false
+      - name: Copy the script out of the workspace
+        run: |
+          set -euo pipefail
+          mkdir -p "${RUNNER_TEMP}/mutation"
+          cp .foundations/dotnet/scripts/mutation.cs "${RUNNER_TEMP}/mutation/"
+          rm -rf .foundations
+      # Two commits: on a pull request HEAD is the merge commit, and its first parent is the base it merges into.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: 11.0.x
+      # Built outside the workspace, so the caller's global.json and Directory.Build.props do not apply.
+      - name: Build the script
+        working-directory: ${{ runner.temp }}/mutation
+        run: dotnet publish mutation.cs -o "${RUNNER_TEMP}/mutation/bin"
+      - name: Choose what to mutate
+        id: plan
+        run: |
+          set -euo pipefail
+          cd "${GITHUB_WORKSPACE}/${FOLDER}"
+          mode="${MODE}"
+          if [[ -z "${mode}" ]]; then
+            mode=rotate
+            if [[ "${EVENT}" == "pull_request" ]]; then mode=changed; fi
+          fi
+          args=(--config "${CONFIG}" --mode "${mode}" --out "${RUNNER_TEMP}/mutation/bin/plan.json")
+          case "${mode}" in
+            changed) args+=(--base "HEAD^1") ;;
+            area) args+=(--area "${AREA}") ;;
+            rotate) args+=(--count "${COUNT}") ;;
+          esac
+          dotnet "${RUNNER_TEMP}/mutation/bin/mutation.dll" plan "${args[@]}"
+          echo "entries=$(cat "${RUNNER_TEMP}/mutation/bin/plan.json")" >> "${GITHUB_OUTPUT}"
+      - name: Keep the plan and the script for the report
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: mutation-plan
+          path: ${{ runner.temp }}/mutation/bin
+          retention-days: 1
+
+  mutate:
+    name: mutate (${{ matrix.entry.name }})
+    needs: plan
+    if: needs.plan.outputs.entries != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        entry: ${{ fromJSON(needs.plan.outputs.entries) }}
+    env:
+      ENTRY: ${{ toJSON(matrix.entry) }}
+      FOLDER: ${{ inputs.working-directory }}
+      STRYKER_VERSION: ${{ inputs.stryker-version }}
+      # MSBuild reads this as a property, for a project that has to build differently under Stryker.
+      MutationRun: "true"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          lfs: ${{ inputs.lfs }}
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          global-json-file: ${{ inputs.working-directory }}/global.json
+      - name: Cache NuGet packages
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('paket.lock', '**/*.csproj', 'global.json') }}
+          restore-keys: nuget-${{ runner.os }}-
+      - name: Install Stryker.NET
+        working-directory: ${{ runner.temp }}
+        run: dotnet tool install dotnet-stryker --version "${STRYKER_VERSION}" --tool-path "${RUNNER_TEMP}/stryker"
+      # One Paket restore up front. PaketDisableGlobalRestore stops each MSBuild node from starting another.
+      - name: Restore Paket
+        if: hashFiles(format('{0}/paket.dependencies', inputs.working-directory)) != ''
+        working-directory: ${{ inputs.working-directory }}
+        run: |
+          set -euo pipefail
+          dotnet tool restore
+          dotnet paket restore
+          echo "PaketDisableGlobalRestore=true" >> "${GITHUB_ENV}"
+      - name: Restore the test project
+        run: |
+          set -euo pipefail
+          cd "${GITHUB_WORKSPACE}/${FOLDER}/$(jq -r .tests <<< "${ENTRY}")"
+          dotnet restore
+      - name: Run Stryker
+        run: |
+          set -euo pipefail
+          output="${RUNNER_TEMP}/mutation/$(jq -r .id <<< "${ENTRY}")"
+          mkdir -p "${output}"
+          args=()
+          while IFS= read -r glob; do args+=(--mutate "${glob}"); done < <(jq -r '.mutate[]' <<< "${ENTRY}")
+          cd "${GITHUB_WORKSPACE}/${FOLDER}/$(jq -r .tests <<< "${ENTRY}")"
+          # Stryker names the tests that broke its first run only at debug level, which is too much for the job's log.
+          if ! "${RUNNER_TEMP}/stryker/dotnet-stryker" "${args[@]}" --concurrency "$(nproc)" --output "${output}" \
+            --skip-version-check --verbosity debug < /dev/null > "${output}/stryker.log" 2>&1; then
+            grep -A 40 'Initial test run output' "${output}/stryker.log" | cut -c1-300 || true
+            tail -n 20 "${output}/stryker.log" | cut -c1-300
+            echo "::error title=Stryker failed::The tests must pass before mutation starts. stryker.log is in the artifact."
+            exit 1
+          fi
+          grep -E ' INF\] ' "${output}/stryker.log" | tail -n 15
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: mutation-run-${{ matrix.entry.id }}
+          path: ${{ runner.temp }}/mutation
+          if-no-files-found: warn
+
+  # Runs after a failed or cancelled run too: a missing report is what it has to say.
+  report:
+    name: report
+    needs: [plan, mutate]
+    if: always() && needs.plan.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    env:
+      SCOPE: ${{ inputs.scope || github.event.repository.name }}
+      FOLDER: ${{ inputs.working-directory }}
+    steps:
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: 11.0.x
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: mutation-plan
+          path: ${{ runner.temp }}/plan
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: mutation-run-*
+          path: ${{ runner.temp }}/runs
+          merge-multiple: true
+      - name: Report
+        run: |
+          set -euo pipefail
+          mkdir -p "${GITHUB_WORKSPACE}/${FOLDER}" "${RUNNER_TEMP}/runs"
+          cd "${GITHUB_WORKSPACE}/${FOLDER}"
+          status=0
+          dotnet "${RUNNER_TEMP}/plan/mutation.dll" report --plan "${RUNNER_TEMP}/plan/plan.json" \
+            --reports "${RUNNER_TEMP}/runs" --out "${RUNNER_TEMP}/report" --scope "${SCOPE}" --github || status=$?
+          if [[ -f "${RUNNER_TEMP}/report/report.md" ]]; then
+            cat "${RUNNER_TEMP}/report/report.md" >> "${GITHUB_STEP_SUMMARY}"
+          fi
+          exit "${status}"
+      - name: Upload the result
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: mutation-report
+          path: ${{ runner.temp }}/report
+          if-no-files-found: warn

@@ -393,7 +393,104 @@ jobs:
       bench: false
       timeout-minutes: 15
 
-  # actionlint over the reusable native CLI and .NET workflows: expressions, inputs, contexts and their shell steps.
+  # The reusable mutation workflow, called the way a repository calls it, with real Stryker over tests/consumer.
+  mutation:
+    name: mutation
+    permissions:
+      contents: read
+    uses: ./.github/workflows/mutation.yml
+    with:
+      foundations-ref: ${{ github.sha }}
+      working-directory: tests/consumer
+      mode: all
+      timeout-minutes: 15
+
+  # The probe's gaps are known, so the report has to name them and no others. Then each way a run can be incomplete.
+  mutation-report:
+    name: mutation-report
+    needs: mutation
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      DOTNET_NOLOGO: "true"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+    defaults:
+      run:
+        working-directory: tests/consumer
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          global-json-file: tests/consumer/global.json
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/artifacts
+      - name: The survivors are the two gaps the probe has
+        run: |
+          set -euo pipefail
+          jq -r '.[] | "\(.file):\(.line) \(.status)"' "${RUNNER_TEMP}/artifacts/mutation-report/survivors.json" | tee found.txt
+          diff found.txt - <<'EOF'
+          src/MutationProbe/Shipping.cs:9 Survived
+          src/MutationProbe/Shipping.cs:15 NoCoverage
+          EOF
+          rm found.txt
+      - name: An incomplete run fails, and a change with nothing to mutate passes
+        run: |
+          set -euo pipefail
+          work="${RUNNER_TEMP}/work"
+          mkdir -p "${work}"
+          report() { dotnet run ../../dotnet/scripts/mutation.cs -- report --plan "$1" --reports "$2" > "${work}/log" 2>&1; }
+          refuses() {
+            if report "$1" "$2"; then echo "::error::$3 passed."; exit 1; fi
+            grep -q "$4" "${work}/log" || { cat "${work}/log"; echo "::error::$3 failed for another reason."; exit 1; }
+          }
+          reports="${RUNNER_TEMP}/artifacts/mutation-run-probe-pricing"
+          dotnet run ../../dotnet/scripts/mutation.cs -- plan --config mutation.json --mode area --area probe/pricing --out "${work}/plan.json"
+          report "${work}/plan.json" "${reports}"
+          refuses "${work}/plan.json" "${work}/none" "A missing report" "no report"
+          mkdir -p "${work}/empty/probe-pricing/reports"
+          jq 'del(.files[].mutants[] | select(.status != "Ignored"))' "${reports}/probe-pricing/reports/mutation-report.json" \
+            > "${work}/empty/probe-pricing/reports/mutation-report.json"
+          refuses "${work}/plan.json" "${work}/empty" "An area that tested nothing" "no mutant was tested"
+          jq -c '.[0].lines = [{"file": "src/MutationProbe/Shipping.cs", "first": 1, "last": 16}]' "${work}/plan.json" > "${work}/filtered.json"
+          refuses "${work}/filtered.json" "${work}/empty" "A mutant filtered out of the changed lines" "filtered out"
+          echo '[]' > "${work}/nothing.json"
+          report "${work}/nothing.json" "${work}/none"
+      - name: Changed lines become the character spans Stryker reads
+        run: |
+          set -euo pipefail
+          clone="${RUNNER_TEMP}/clone"
+          mkdir -p "${clone}"
+          cp -r src mutation.json tests "${clone}/"
+          cd "${clone}"
+          git init -q
+          git config user.name ci
+          git config user.email ci@example.invalid
+          git add -A && git commit -qm before
+          sed -i 's/weight + 5/weight + 7/' src/MutationProbe/Shipping.cs
+          git commit -qam after
+          dotnet run "${GITHUB_WORKSPACE}/dotnet/scripts/mutation.cs" -- plan --config mutation.json --mode changed --base HEAD^1 --out plan.json
+          span="$(jq -r '.[0].mutate[0]' plan.json)"
+          [[ "${span}" =~ ^Shipping\.cs\{([0-9]+)\.\.([0-9]+)\}$ ]]
+          python3 -c 'import sys; print(open("src/MutationProbe/Shipping.cs").read()[int(sys.argv[1]):int(sys.argv[2])], end="")' \
+            "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" | grep -Fx '    public static int Fee(int weight) => weight + 7;'
+      - name: The diagnosis names the test that assumes UTC, and only it
+        run: |
+          set -euo pipefail
+          dotnet build tests/DiagnoseProbe.Tests -c Release
+          if dotnet run ../../dotnet/scripts/test-diagnose.cs -- tests/DiagnoseProbe.Tests/bin/Release/net11.0/DiagnoseProbe.Tests.dll \
+            --only zone-east,order-a,turkish --out "${RUNNER_TEMP}/diagnosis"; then
+            echo "::error::A test that depends on the time zone passed."
+            exit 1
+          fi
+          [[ "$(grep -c '→' "${RUNNER_TEMP}/diagnosis/diagnosis.md")" == 1 ]]
+          grep -q 'A_test_that_assumes_UTC` (zone-east: Pass → Fail)' "${RUNNER_TEMP}/diagnosis/diagnosis.md"
+
+  # actionlint over the reusable native CLI, .NET and mutation workflows: expressions, inputs, contexts and their shell steps.
   workflow-lint:
     name: workflow-lint
     runs-on: ubuntu-latest
@@ -408,7 +505,7 @@ jobs:
         run: |
           set -euo pipefail
           go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
-          "$(go env GOPATH)/bin/actionlint" .github/workflows/dotnet-cli-native.yml .github/workflows/dotnet-ci.yml
+          "$(go env GOPATH)/bin/actionlint" .github/workflows/dotnet-cli-native.yml .github/workflows/dotnet-ci.yml .github/workflows/mutation.yml
 
   # The docs check passes a repository that follows docs/repo-docs.md, catches each rule in one that does not, and
   # holds this repository to its own standard.
@@ -1084,6 +1181,8 @@ jobs:
       - cli-matrix
       - cli-native
       - cli-native-r2r
+      - mutation
+      - mutation-report
       - workflow-lint
       - docs
       - templates

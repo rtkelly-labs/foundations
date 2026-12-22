@@ -1,0 +1,10 @@
+{
+  "projects": [
+    {
+      "name": "probe",
+      "project": "src/MutationProbe/MutationProbe.csproj",
+      "tests": "tests/MutationProbe.Tests",
+      "areas": { "pricing": ["Pricing/**/*.cs"] }
+    }
+  ]
+}
