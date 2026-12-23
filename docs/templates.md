@@ -95,7 +95,8 @@ uvx copier update -a .copier/dotnet-library-MyApp.Core.yml
 
 Every answers file except a `dotnet-library` one records `foundations_sha`. When you bump the pin, update each of
 them, for example `uvx copier update -a .copier/repo.yml -d foundations_sha=<sha>`. `check-conformance.cs` fails
-while they disagree.
+while they disagree. Enabling `workflow_lint` in `repo` needs `foundations_sha`
+`dda71856aca0b5b20f8af9d8e52e0a6ca207cc78` or later; pass `-d workflow_lint=false` if keeping an older pin.
 
 ## Migrating from the single template
 

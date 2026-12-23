@@ -26,6 +26,19 @@ ci_test_projects:
   when: "[[ template == 'repo' and stack in ['dotnet', 'fullstack'] and ci_workflow ]]"
   default: tests/[[ project_name ]].Tests/[[ project_name ]].Tests.csproj
 
+workflow_lint:
+  type: bool
+  help: >-
+    Call foundations' workflow-lint.yml (actionlint + zizmor) from CI? Requires foundations_sha
+    dda71856aca0b5b20f8af9d8e52e0a6ca207cc78 or later.
+  when: "[[ template == 'repo' and ci_workflow ]]"
+  default: true
+  validator: >-
+    [% if workflow_lint and foundations_sha == '05bdc4b48d4e2dbd08680e76d7c700634e2baeb6' %]workflow_lint requires
+    foundations_sha dda71856aca0b5b20f8af9d8e52e0a6ca207cc78 or later; pass -d
+    foundations_sha=c033ef688e4596cea5022504bc1a7b78653806b2 (and update every other .copier/*.yml to match) or pass
+    -d workflow_lint=false.[% endif %]
+
 guardrails_mode:
   type: str
   help: Test-structure guardrail enforcement mode.
