@@ -44,7 +44,12 @@ jobs:
           else
             echo "code=false" >> "${GITHUB_OUTPUT}"
           fi
-[% if stack in ['dotnet', 'fullstack'] %]
+[% if workflow_lint %]
+  workflow-lint:
+    permissions:
+      contents: read
+    uses: rtkelly-labs/foundations/.github/workflows/workflow-lint.yml@[[ foundations_sha ]]
+[% endif %][% if stack in ['dotnet', 'fullstack'] %]
   dotnet:
     needs: changes
     if: needs.changes.outputs.code == 'true'
@@ -68,7 +73,7 @@ jobs:
   ci:
     name: ci
     if: always()
-    needs: [changes[% if stack in ['dotnet', 'fullstack'] %], dotnet[% endif %][% if stack in ['ts-ui', 'fullstack'] %], ts[% endif %]]
+    needs: [changes[% if workflow_lint %], workflow-lint[% endif %][% if stack in ['dotnet', 'fullstack'] %], dotnet[% endif %][% if stack in ['ts-ui', 'fullstack'] %], ts[% endif %]]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
