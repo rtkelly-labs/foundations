@@ -2,6 +2,7 @@ name: ci
 
 on:
   pull_request:
+    branches: [main]
     types: [opened, edited, synchronize, reopened]
   push:
     branches: [main]
@@ -162,7 +163,8 @@ jobs:
             echo "::error::The publish reported trim or AOT diagnostics."
             exit 1
           fi
-          file "${out}/aotcli" | grep -q ELF || { echo "::error::aotcli is not a native executable."; exit 1; }
+          file_desc="$(file "${out}/aotcli")"
+          grep -q ELF <<< "${file_desc}" || { echo "::error::aotcli is not a native executable."; exit 1; }
           if compgen -G "${out}/*.dll" > /dev/null; then
             echo "::error::The publish output holds managed assemblies, so it is not native AOT."
             exit 1
@@ -393,22 +395,12 @@ jobs:
       bench: false
       timeout-minutes: 15
 
-  # actionlint over the reusable native CLI and .NET workflows: expressions, inputs, contexts and their shell steps.
+  # actionlint and zizmor over every workflow in this repository, via the reusable workflow-lint workflow itself.
   workflow-lint:
     name: workflow-lint
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
     permissions:
       contents: read
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          persist-credentials: false
-      - name: actionlint
-        run: |
-          set -euo pipefail
-          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
-          "$(go env GOPATH)/bin/actionlint" .github/workflows/dotnet-cli-native.yml .github/workflows/dotnet-ci.yml
+    uses: ./.github/workflows/workflow-lint.yml
 
   # The docs check passes a repository that follows docs/repo-docs.md, catches each rule in one that does not, and
   # holds this repository to its own standard.
@@ -891,7 +883,8 @@ jobs:
             echo "::error::The publish reported trim or AOT diagnostics."
             exit 1
           fi
-          file "${out}/aot/sampleapp-cli" | grep -q ELF || { echo "::error::sampleapp-cli is not a native executable."; exit 1; }
+          file_desc="$(file "${out}/aot/sampleapp-cli")"
+          grep -q ELF <<< "${file_desc}" || { echo "::error::sampleapp-cli is not a native executable."; exit 1; }
           "${out}/aot/sampleapp-cli" info --json | jq -e '.name == "sampleapp-cli"'
       - name: The specs pass against the native binary and reject an echo stand-in
         if: matrix.cli_template
@@ -1024,6 +1017,18 @@ jobs:
           cp -R "${out}" "${unignored}"
           sed -i '/^\.pins\/$/d' "${unignored}/.gitignore"
           expect_fail "${unignored}" "must be ignored by .gitignore"
+          unscoped_pr="${RUNNER_TEMP}/idempotent-unscoped-pr"
+          cp -R "${out}" "${unscoped_pr}"
+          sed -i '/branches: \[main\]/d' "${unscoped_pr}/.github/workflows/ci.yml"
+          expect_fail "${unscoped_pr}" "without scoping branches to the default branch"
+          unpinned_action="${RUNNER_TEMP}/idempotent-unpinned-action"
+          cp -R "${out}" "${unpinned_action}"
+          sed -i 's/actions\/checkout@[0-9a-f]\{40\}/actions\/checkout@v4/' "${unpinned_action}/.github/workflows/ci.yml"
+          expect_fail "${unpinned_action}" "instead of a 40-character commit SHA"
+          no_perms="${RUNNER_TEMP}/idempotent-no-perms"
+          cp -R "${out}" "${no_perms}"
+          sed -i '/^permissions:/d' "${no_perms}/.github/workflows/ci.yml"
+          expect_fail "${no_perms}" "missing a top-level 'permissions:' declaration"
       - name: Run second Copier update pass and assert zero drift
         working-directory: ${{ runner.temp }}/idempotent
         run: |

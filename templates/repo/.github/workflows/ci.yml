@@ -9,7 +9,7 @@ on:
 
 concurrency:
   group: ci-${{ github.head_ref || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: true
 
 permissions: {}
 
@@ -65,10 +65,14 @@ jobs:
     with:
       working-directory: "[[ ts_dir ]]"
 [% endif %]
+  workflow-lint:
+    permissions:
+      contents: read
+    uses: rtkelly-labs/foundations/.github/workflows/workflow-lint.yml@[[ foundations_sha ]]
   ci:
     name: ci
     if: always()
-    needs: [changes[% if stack in ['dotnet', 'fullstack'] %], dotnet[% endif %][% if stack in ['ts-ui', 'fullstack'] %], ts[% endif %]]
+    needs: [changes[% if stack in ['dotnet', 'fullstack'] %], dotnet[% endif %][% if stack in ['ts-ui', 'fullstack'] %], ts[% endif %], workflow-lint]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

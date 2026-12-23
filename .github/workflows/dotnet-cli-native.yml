@@ -79,6 +79,7 @@ env:
 jobs:
   native:
     name: native (${{ matrix.rid }})
+    if: github.event_name != 'pull_request' || github.base_ref == github.event.repository.default_branch
     runs-on: ${{ matrix.runner }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     permissions:

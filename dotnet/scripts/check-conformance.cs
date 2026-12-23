@@ -1082,10 +1082,15 @@ static void CheckWorkflowPins(string repoDir, List<string> findings, Dictionary<
         return;
     }
 
-    foreach (var file in Directory.EnumerateFiles(workflowsDir, "*.yml"))
+    var workflowFiles = Directory.EnumerateFiles(workflowsDir, "*.yml")
+        .Concat(Directory.EnumerateFiles(workflowsDir, "*.yaml"))
+        .Order(StringComparer.Ordinal);
+
+    foreach (var file in workflowFiles)
     {
         var text = File.ReadAllText(file);
         var rel = Path.GetRelativePath(repoDir, file);
+
         var matches = Regex.Matches(text, @"uses:\s*rtkelly-labs/foundations/\.github/(?:workflows|actions)/[^\s@]+@([^\s#]+)");
         foreach (Match match in matches)
         {
@@ -1099,7 +1104,182 @@ static void CheckWorkflowPins(string repoDir, List<string> findings, Dictionary<
                 observedShas[rel] = refVal;
             }
         }
+
+        // Every external action or reusable workflow reference must pin a full 40-character commit SHA.
+        var externalUses = Regex.Matches(text, @"^\s*(?:-\s*)?uses:\s*['""]?([A-Za-z0-9_.-]+/[A-Za-z0-9_./-]+)@([^\s#'""]+)", RegexOptions.Multiline);
+        foreach (Match match in externalUses)
+        {
+            var target = match.Groups[1].Value;
+            var refVal = match.Groups[2].Value.Trim();
+            if (!IsFullSha(refVal))
+            {
+                findings.Add($"{rel} pins '{target}@{refVal}' instead of a 40-character commit SHA.");
+            }
+        }
+
+        // Top-level permissions must be declared explicitly (least privilege, e.g. `permissions: {}`).
+        if (!Regex.IsMatch(text, @"^permissions\s*:", RegexOptions.Multiline))
+        {
+            findings.Add($"{rel} is missing a top-level 'permissions:' declaration.");
+        }
+
+        // Pull request triggers must scope `branches:` to the default branch so stacked PRs skip CI.
+        CheckPullRequestBranchScope(rel, text, findings);
     }
+}
+
+static void CheckPullRequestBranchScope(string rel, string text, List<string> findings)
+{
+    var lines = text.ReplaceLineEndings("\n").Split('\n');
+    var onIndex = -1;
+    for (var i = 0; i < lines.Length; i++)
+    {
+        if (Regex.IsMatch(lines[i], @"^on\s*:"))
+        {
+            onIndex = i;
+            break;
+        }
+    }
+
+    if (onIndex < 0)
+    {
+        return;
+    }
+
+    var onLine = StripYamlComment(lines[onIndex]);
+    var afterColon = onLine[(onLine.IndexOf(':', StringComparison.Ordinal) + 1)..].Trim();
+    if (afterColon.Length > 0)
+    {
+        if (Regex.IsMatch(afterColon, @"\bpull_request\b"))
+        {
+            findings.Add($"{rel} triggers on pull_request without scoping branches to the default branch (stacked PRs would run CI).");
+        }
+
+        return;
+    }
+
+    var prIndex = -1;
+    var prIndent = -1;
+    for (var i = onIndex + 1; i < lines.Length; i++)
+    {
+        var stripped = StripYamlComment(lines[i]);
+        if (string.IsNullOrWhiteSpace(stripped))
+        {
+            continue;
+        }
+
+        var indent = CountLeadingSpaces(lines[i]);
+        if (indent == 0)
+        {
+            break;
+        }
+
+        if (Regex.IsMatch(stripped.TrimStart(), @"^pull_request\s*:"))
+        {
+            prIndex = i;
+            prIndent = indent;
+            break;
+        }
+    }
+
+    if (prIndex < 0)
+    {
+        return;
+    }
+
+    var hasBranches = false;
+    var hasWildcard = false;
+    for (var i = prIndex + 1; i < lines.Length; i++)
+    {
+        var stripped = StripYamlComment(lines[i]);
+        if (string.IsNullOrWhiteSpace(stripped))
+        {
+            continue;
+        }
+
+        var indent = CountLeadingSpaces(lines[i]);
+        if (indent <= prIndent)
+        {
+            break;
+        }
+
+        var trimmed = stripped.TrimStart();
+        if (Regex.IsMatch(trimmed, @"^branches\s*:"))
+        {
+            hasBranches = true;
+            var inlineVal = trimmed[(trimmed.IndexOf(':', StringComparison.Ordinal) + 1)..].Trim();
+            if (inlineVal.Length > 0)
+            {
+                if (inlineVal.Contains('*', StringComparison.Ordinal))
+                {
+                    hasWildcard = true;
+                }
+            }
+            else
+            {
+                for (var j = i + 1; j < lines.Length; j++)
+                {
+                    var itemLine = StripYamlComment(lines[j]);
+                    if (string.IsNullOrWhiteSpace(itemLine))
+                    {
+                        continue;
+                    }
+
+                    if (CountLeadingSpaces(lines[j]) <= indent)
+                    {
+                        break;
+                    }
+
+                    if (itemLine.Contains('*', StringComparison.Ordinal))
+                    {
+                        hasWildcard = true;
+                    }
+                }
+            }
+
+            break;
+        }
+    }
+
+    if (!hasBranches || hasWildcard)
+    {
+        findings.Add($"{rel} triggers on pull_request without scoping branches to the default branch (stacked PRs would run CI).");
+    }
+}
+
+static string StripYamlComment(string line)
+{
+    var inSingle = false;
+    var inDouble = false;
+    for (var i = 0; i < line.Length; i++)
+    {
+        var c = line[i];
+        if (c == '\'' && !inDouble)
+        {
+            inSingle = !inSingle;
+        }
+        else if (c == '"' && !inSingle)
+        {
+            inDouble = !inDouble;
+        }
+        else if (c == '#' && !inSingle && !inDouble && (i == 0 || char.IsWhiteSpace(line[i - 1])))
+        {
+            return line[..i];
+        }
+    }
+
+    return line;
+}
+
+static int CountLeadingSpaces(string line)
+{
+    var count = 0;
+    while (count < line.Length && line[count] == ' ')
+    {
+        count++;
+    }
+
+    return count;
 }
 
 static void CheckGitPins(string repoDir, List<string> findings)

@@ -1,0 +1,5 @@
+# actionlint 1.7.12 rejects GitHub's `$/...` self-repository reusable workflow syntax; keep `./...` for internal
+# calls in this repository until actionlint supports `$/...`.
+rules:
+  self-repository:
+    disable: true
