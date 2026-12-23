@@ -237,9 +237,19 @@ Add `native` to the aggregate `ci` job's `needs`.
 Jobs report as `<caller job> / native (<rid>)`. Each uploads `cli-<rid>` (the executable, `LICENSE`, `README.md`;
 artifacts drop the executable bit) and `cli-<rid>-matrix` (`variants.json`, bench reports, metrics).
 
-## Checking docs
+## Linting workflows
 
-Any repository, C# or not, can run the docs check from its CI:
+```yaml
+jobs:
+  workflow-lint:
+    permissions:
+      contents: read
+    uses: rtkelly-labs/foundations/.github/workflows/workflow-lint.yml@<sha>
+```
+
+Runs `actionlint` and `zizmor`. Reusable workflows skip stacked PRs; `check-conformance.cs` enforces branch-scoped `pull_request`, SHA pins and `permissions:`.
+
+## Checking docs
 
 ```yaml
 jobs:
@@ -251,9 +261,7 @@ jobs:
       foundations-ref: <sha>
 ```
 
-Errors (links that leave the repository or are broken, forbidden text) fail the job. Warnings (plan headings,
-plan files, word budgets) fail it only with `strict: true`. `.docs-check.json` at the repository root ignores
-paths, changes budgets and lists forbidden text; see [docs/repo-docs.md](docs/repo-docs.md).
+Errors fail the job; warnings fail with `strict: true`. Configure ignores and budgets in `.docs-check.json` ([docs/repo-docs.md](docs/repo-docs.md)).
 
 ## Updating
 

@@ -53,6 +53,7 @@ permissions: {}
 jobs:
   ts:
     name: ts
+    if: github.event_name != 'pull_request' || github.base_ref == github.event.repository.default_branch
     runs-on: ubuntu-latest
     timeout-minutes: ${{ inputs.timeout-minutes }}
     permissions:
