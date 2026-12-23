@@ -104,7 +104,7 @@ foreach (var file in files)
 
     if (string.Equals(file, "README.md", StringComparison.OrdinalIgnoreCase))
     {
-        CheckReadmeHook(file, prose, findings);
+        CheckReadmeHook(file, text, findings);
     }
 
     for (var n = 0; n < lines.Length; n++)
@@ -303,13 +303,59 @@ static IEnumerable<string> Tracked(string root, params string[] patterns)
     return output.Split('\0', StringSplitOptions.RemoveEmptyEntries);
 }
 
-static void CheckReadmeHook(string file, string prose, List<Finding> findings)
+static void CheckReadmeHook(string file, string markdown, List<Finding> findings)
 {
     const int MaxHookWords = 200;
-    var lines = prose.Split('\n');
+    var lines = markdown.ReplaceLineEndings("\n").Split('\n');
     var h1Line = -1;
+    string? openFence = null;
+
+    static string? FenceMarker(string trimmed)
+    {
+        if (trimmed.StartsWith("```", StringComparison.Ordinal))
+        {
+            var n = 0;
+            while (n < trimmed.Length && trimmed[n] == '`')
+            {
+                n++;
+            }
+
+            return new string('`', n);
+        }
+
+        if (trimmed.StartsWith("~~~", StringComparison.Ordinal))
+        {
+            var n = 0;
+            while (n < trimmed.Length && trimmed[n] == '~')
+            {
+                n++;
+            }
+
+            return new string('~', n);
+        }
+
+        return null;
+    }
+
     for (var i = 0; i < lines.Length; i++)
     {
+        var trimmed = lines[i].Trim();
+        if (openFence is not null)
+        {
+            if (trimmed.StartsWith(openFence, StringComparison.Ordinal) && trimmed.Trim(openFence[0]).Length == 0)
+            {
+                openFence = null;
+            }
+
+            continue;
+        }
+
+        if (FenceMarker(trimmed) is { } marker)
+        {
+            openFence = marker;
+            continue;
+        }
+
         if (Regex.IsMatch(lines[i], @"^#\s+\S"))
         {
             h1Line = i;
@@ -327,6 +373,7 @@ static void CheckReadmeHook(string file, string prose, List<Finding> findings)
     var current = new List<string>();
     var currentStart = 0;
     var hitNonProseBlock = false;
+    openFence = null;
 
     void Flush()
     {
@@ -340,6 +387,24 @@ static void CheckReadmeHook(string file, string prose, List<Finding> findings)
     for (var i = h1Line + 1; i < lines.Length; i++)
     {
         var trimmed = lines[i].Trim();
+        if (openFence is not null)
+        {
+            if (trimmed.StartsWith(openFence, StringComparison.Ordinal) && trimmed.Trim(openFence[0]).Length == 0)
+            {
+                openFence = null;
+            }
+
+            continue;
+        }
+
+        if (FenceMarker(trimmed) is { } marker)
+        {
+            Flush();
+            hitNonProseBlock = true;
+            openFence = marker;
+            continue;
+        }
+
         if (Regex.IsMatch(trimmed, @"^##\s+"))
         {
             break;
@@ -351,14 +416,18 @@ static void CheckReadmeHook(string file, string prose, List<Finding> findings)
             continue;
         }
 
-        // Skip leading badge/image lines right under # Title.
-        if (proseParagraphs.Count == 0 && current.Count == 0 && Regex.IsMatch(trimmed, @"^(?:\[!\[|!\[|<img\b|<p\b|<a\b)"))
+        // Skip leading badge/image/comment lines right under # Title.
+        if (proseParagraphs.Count == 0 && current.Count == 0 && Regex.IsMatch(trimmed, @"^(?:\[!\[|!\[|<img\b|<p\b|<a\b|<!--)"))
         {
             continue;
         }
 
-        // Tables, lists, blockquotes and HTML blocks end the opening hook area.
-        if (trimmed.StartsWith('|', StringComparison.Ordinal) || trimmed.StartsWith("- ", StringComparison.Ordinal) || trimmed.StartsWith("* ", StringComparison.Ordinal) || trimmed.StartsWith('>', StringComparison.Ordinal))
+        // Fenced blocks, tables, lists, blockquotes, and thematic breaks end the opening hook area.
+        if (trimmed.StartsWith('|', StringComparison.Ordinal)
+            || trimmed.StartsWith("- ", StringComparison.Ordinal)
+            || trimmed.StartsWith("* ", StringComparison.Ordinal)
+            || trimmed.StartsWith('>', StringComparison.Ordinal)
+            || Regex.IsMatch(trimmed, @"^(?:\d+\.\s+|(?:---+|\*\*\*+|___+)$)"))
         {
             Flush();
             hitNonProseBlock = true;
