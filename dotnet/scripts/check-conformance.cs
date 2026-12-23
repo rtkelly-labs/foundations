@@ -1090,6 +1090,8 @@ static void CheckWorkflowPins(string repoDir, List<string> findings, Dictionary<
     {
         var text = File.ReadAllText(file);
         var rel = Path.GetRelativePath(repoDir, file);
+        var lines = text.ReplaceLineEndings("\n").Split('\n');
+        var nonScalarLines = StripBlockScalarLines(lines);
 
         var matches = Regex.Matches(text, @"uses:\s*rtkelly-labs/foundations/\.github/(?:workflows|actions)/[^\s@]+@([^\s#]+)");
         foreach (Match match in matches)
@@ -1105,36 +1107,67 @@ static void CheckWorkflowPins(string repoDir, List<string> findings, Dictionary<
             }
         }
 
-        // Every external action or reusable workflow reference must pin a full 40-character commit SHA.
-        var externalUses = Regex.Matches(text, @"^\s*(?:-\s*)?uses:\s*['""]?([A-Za-z0-9_.-]+/[A-Za-z0-9_./-]+)@([^\s#'""]+)", RegexOptions.Multiline);
-        foreach (Match match in externalUses)
+        // Every external action or reusable workflow reference (outside block scalars like `run: |`) must pin a full 40-character SHA.
+        foreach (var rawLine in nonScalarLines)
         {
-            var target = match.Groups[1].Value;
-            var refVal = match.Groups[2].Value.Trim();
-            if (!IsFullSha(refVal))
+            var clean = StripYamlComment(rawLine);
+            var externalUses = Regex.Matches(clean, @"(?:^\s*(?:-\s*)?|[{,]\s*)(?:['""]?uses['""]?)\s*:\s*['""]?([A-Za-z0-9_.-]+/[A-Za-z0-9_./-]+)@([^\s#'"",}\]]+)");
+            foreach (Match match in externalUses)
             {
-                findings.Add($"{rel} pins '{target}@{refVal}' instead of a 40-character commit SHA.");
+                var target = match.Groups[1].Value;
+                var refVal = match.Groups[2].Value.Trim();
+                if (!IsFullSha(refVal))
+                {
+                    findings.Add($"{rel} pins '{target}@{refVal}' instead of a 40-character commit SHA.");
+                }
             }
         }
 
-        // Top-level permissions must be declared explicitly (least privilege, e.g. `permissions: {}`).
-        if (!Regex.IsMatch(text, @"^permissions\s*:", RegexOptions.Multiline))
+        // Top-level permissions must be declared explicitly (least privilege, e.g. `permissions: {}`), plain or quoted.
+        if (!nonScalarLines.Any(static l => Regex.IsMatch(StripYamlComment(l), @"^(?:permissions|'permissions'|""permissions"")\s*:")))
         {
             findings.Add($"{rel} is missing a top-level 'permissions:' declaration.");
         }
 
         // Pull request triggers must scope `branches:` to the default branch so stacked PRs skip CI.
-        CheckPullRequestBranchScope(repoDir, rel, text, findings);
+        CheckPullRequestBranchScope(repoDir, rel, nonScalarLines, findings);
     }
 }
 
-static void CheckPullRequestBranchScope(string repoDir, string rel, string text, List<string> findings)
+static List<string> StripBlockScalarLines(string[] lines)
 {
-    var lines = text.ReplaceLineEndings("\n").Split('\n');
-    var onIndex = -1;
+    var result = new List<string>(lines.Length);
+    int? blockOwnerIndent = null;
     for (var i = 0; i < lines.Length; i++)
     {
-        if (Regex.IsMatch(lines[i], @"^on\s*:"))
+        var line = lines[i];
+        if (blockOwnerIndent is { } ownerIndent)
+        {
+            if (string.IsNullOrWhiteSpace(line) || CountLeadingSpaces(line) > ownerIndent)
+            {
+                continue;
+            }
+
+            blockOwnerIndent = null;
+        }
+
+        result.Add(line);
+        var clean = StripYamlComment(line).TrimEnd();
+        if (Regex.IsMatch(clean, @":\s*[|>][+-]?[0-9]*$"))
+        {
+            blockOwnerIndent = CountLeadingSpaces(line);
+        }
+    }
+
+    return result;
+}
+
+static void CheckPullRequestBranchScope(string repoDir, string rel, IReadOnlyList<string> lines, List<string> findings)
+{
+    var onIndex = -1;
+    for (var i = 0; i < lines.Count; i++)
+    {
+        if (Regex.IsMatch(StripYamlComment(lines[i]), @"^(?:on|'on'|""on"")\s*:"))
         {
             onIndex = i;
             break;
@@ -1168,7 +1201,7 @@ static void CheckPullRequestBranchScope(string repoDir, string rel, string text,
 
     var prIndex = -1;
     var prIndent = -1;
-    for (var i = onIndex + 1; i < lines.Length; i++)
+    for (var i = onIndex + 1; i < lines.Count; i++)
     {
         var stripped = StripYamlComment(lines[i]);
         if (string.IsNullOrWhiteSpace(stripped))
@@ -1182,7 +1215,7 @@ static void CheckPullRequestBranchScope(string repoDir, string rel, string text,
             break;
         }
 
-        if (Regex.IsMatch(stripped.TrimStart(), @"^pull_request\s*:"))
+        if (Regex.IsMatch(stripped.TrimStart(), @"^(?:pull_request|'pull_request'|""pull_request"")\s*:"))
         {
             prIndex = i;
             prIndent = indent;
@@ -1208,7 +1241,7 @@ static void CheckPullRequestBranchScope(string repoDir, string rel, string text,
     }
 
     List<string>? branches = null;
-    for (var i = prIndex + 1; i < lines.Length; i++)
+    for (var i = prIndex + 1; i < lines.Count; i++)
     {
         var stripped = StripYamlComment(lines[i]);
         if (string.IsNullOrWhiteSpace(stripped))
@@ -1223,7 +1256,7 @@ static void CheckPullRequestBranchScope(string repoDir, string rel, string text,
         }
 
         var trimmed = stripped.TrimStart();
-        if (Regex.IsMatch(trimmed, @"^branches\s*:"))
+        if (Regex.IsMatch(trimmed, @"^(?:branches|'branches'|""branches"")\s*:"))
         {
             branches = [];
             var inlineVal = trimmed[(trimmed.IndexOf(':', StringComparison.Ordinal) + 1)..].Trim();
@@ -1233,7 +1266,7 @@ static void CheckPullRequestBranchScope(string repoDir, string rel, string text,
             }
             else
             {
-                for (var j = i + 1; j < lines.Length; j++)
+                for (var j = i + 1; j < lines.Count; j++)
                 {
                     var itemLine = StripYamlComment(lines[j]);
                     if (string.IsNullOrWhiteSpace(itemLine))
@@ -1241,12 +1274,14 @@ static void CheckPullRequestBranchScope(string repoDir, string rel, string text,
                         continue;
                     }
 
-                    if (CountLeadingSpaces(lines[j]) <= indent)
+                    var itemIndent = CountLeadingSpaces(lines[j]);
+                    var itemTrimmed = itemLine.TrimStart();
+                    // YAML allows indentless sequence items at the same indentation as the `branches:` key.
+                    if (itemIndent < indent || (itemIndent == indent && !itemTrimmed.StartsWith('-', StringComparison.Ordinal)))
                     {
                         break;
                     }
 
-                    var itemTrimmed = itemLine.TrimStart();
                     if (itemTrimmed.StartsWith('-', StringComparison.Ordinal))
                     {
                         var val = UnquoteYamlScalar(itemTrimmed[1..].Trim());
@@ -1331,7 +1366,7 @@ static bool InlineMappingRestrictsToDefaultBranch(string mapping, string? defaul
     }
 
     var inner = trimmed[1..^1];
-    var match = Regex.Match(inner, @"(?:^|[,{\s])branches\s*:\s*(\[[^\]]*\]|[^,}]+)");
+    var match = Regex.Match(inner, @"(?:^|[,{\s])(?:branches|'branches'|""branches"")\s*:\s*(\[[^\]]*\]|[^,}]+)");
     if (!match.Success)
     {
         return false;
@@ -1343,7 +1378,8 @@ static bool InlineMappingRestrictsToDefaultBranch(string mapping, string? defaul
 
 static string? ExtractInlineMapping(string flowMapping, string key)
 {
-    var match = Regex.Match(flowMapping, $@"(?:^|[,{{\s]){Regex.Escape(key)}\s*:\s*\{{");
+    var escaped = Regex.Escape(key);
+    var match = Regex.Match(flowMapping, $@"(?:^|[,{{\s])(?:{escaped}|'{escaped}'|""{escaped}"")\s*:\s*\{{");
     if (!match.Success)
     {
         return null;
