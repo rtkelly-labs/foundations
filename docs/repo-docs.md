@@ -18,6 +18,8 @@ repository, with whoever is doing the work. `dotnet/scripts/docs-check.cs` check
 
 A budget breached is a warning (DC004). Split a long guide by task, or cut what the code, `--help` or git history
 already says. A repository can change a budget in `.docs-check.json` when a file has a reason to be longer.
+`README.md` must open with a single-paragraph hook of at most 200 words directly under `# Title` so humans and
+indexers can grasp what the project is for at a glance (DC014).
 
 ## What stays out
 
