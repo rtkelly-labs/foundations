@@ -30,6 +30,7 @@
 //   DC011 warning  a code comment prose block exceeds its narrow-paragraph line budget (code/example blocks exempt)
 //   DC012 error    a doc link in a code comment leaves the repository or points at a missing file
 //   DC013 warning  comment boilerplate or divider noise (ASCII banners, TODO/TBD or default-template doc summaries)
+//   DC014 warning  README.md is missing a single-paragraph opening hook (<= 200 words) under # Title
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
@@ -99,6 +100,11 @@ foreach (var file in files)
     if (budget is int limit && words > limit)
     {
         findings.Add(new(file, 0, "DC004", Severity.Warning, $"{words} words, over its budget of {limit}"));
+    }
+
+    if (string.Equals(file, "README.md", StringComparison.OrdinalIgnoreCase))
+    {
+        CheckReadmeHook(file, prose, findings);
     }
 
     for (var n = 0; n < lines.Length; n++)
@@ -295,6 +301,103 @@ static IEnumerable<string> Tracked(string root, params string[] patterns)
     }
 
     return output.Split('\0', StringSplitOptions.RemoveEmptyEntries);
+}
+
+static void CheckReadmeHook(string file, string prose, List<Finding> findings)
+{
+    const int MaxHookWords = 200;
+    var lines = prose.Split('\n');
+    var h1Line = -1;
+    for (var i = 0; i < lines.Length; i++)
+    {
+        if (Regex.IsMatch(lines[i], @"^#\s+\S"))
+        {
+            h1Line = i;
+            break;
+        }
+    }
+
+    if (h1Line < 0)
+    {
+        findings.Add(new(file, 1, "DC014", Severity.Warning, "README.md needs a `# Title` heading followed by a single-paragraph hook (at most 200 words)"));
+        return;
+    }
+
+    var proseParagraphs = new List<(int Line, string Text)>();
+    var current = new List<string>();
+    var currentStart = 0;
+    var hitNonProseBlock = false;
+
+    void Flush()
+    {
+        if (current.Count > 0)
+        {
+            proseParagraphs.Add((currentStart, string.Join(' ', current)));
+            current.Clear();
+        }
+    }
+
+    for (var i = h1Line + 1; i < lines.Length; i++)
+    {
+        var trimmed = lines[i].Trim();
+        if (Regex.IsMatch(trimmed, @"^##\s+"))
+        {
+            break;
+        }
+
+        if (trimmed.Length == 0)
+        {
+            Flush();
+            continue;
+        }
+
+        // Skip leading badge/image lines right under # Title.
+        if (proseParagraphs.Count == 0 && current.Count == 0 && Regex.IsMatch(trimmed, @"^(?:\[!\[|!\[|<img\b|<p\b|<a\b)"))
+        {
+            continue;
+        }
+
+        // Tables, lists, blockquotes and HTML blocks end the opening hook area.
+        if (trimmed.StartsWith('|', StringComparison.Ordinal) || trimmed.StartsWith("- ", StringComparison.Ordinal) || trimmed.StartsWith("* ", StringComparison.Ordinal) || trimmed.StartsWith('>', StringComparison.Ordinal))
+        {
+            Flush();
+            hitNonProseBlock = true;
+            continue;
+        }
+
+        if (hitNonProseBlock)
+        {
+            continue;
+        }
+
+        if (current.Count == 0)
+        {
+            currentStart = i + 1;
+        }
+
+        current.Add(trimmed);
+    }
+
+    Flush();
+
+    if (proseParagraphs.Count == 0)
+    {
+        findings.Add(new(file, h1Line + 1, "DC014", Severity.Warning, "README.md needs a single-paragraph opening hook under `# Title` (at most 200 words)"));
+        return;
+    }
+
+    if (proseParagraphs.Count > 1)
+    {
+        findings.Add(new(file, proseParagraphs[1].Line, "DC014", Severity.Warning, $"README.md opening hook spans {proseParagraphs.Count} paragraphs before the first section; keep the hook to a single paragraph (at most {MaxHookWords} words)"));
+        return;
+    }
+
+    var (line, hookText) = proseParagraphs[0];
+    var hookWords = Rules.Word().Count(hookText);
+    if (hookWords > MaxHookWords)
+    {
+        findings.Add(new(file, line, "DC014", Severity.Warning, $"README.md opening hook is {hookWords} words, over the {MaxHookWords}-word limit"));
+    }
 }
 
 internal enum Severity

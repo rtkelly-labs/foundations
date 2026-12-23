@@ -432,7 +432,7 @@ jobs:
             exit 1
           fi
           echo "${out}"
-          for rule in DC001 DC002 DC003 DC005 DC006 DC007 DC009 DC010 DC011 DC012 DC013; do
+          for rule in DC001 DC002 DC003 DC005 DC006 DC007 DC009 DC010 DC011 DC012 DC013 DC014; do
             grep -q "${rule}" <<< "${out}" || { echo "::error::${rule} did not fire."; exit 1; }
           done
 
