@@ -1021,6 +1021,24 @@ jobs:
           cp -R "${out}" "${unscoped_pr}"
           sed -i '/branches: \[main\]/d' "${unscoped_pr}/.github/workflows/ci.yml"
           expect_fail "${unscoped_pr}" "without scoping branches to the default branch"
+          extra_branch="${RUNNER_TEMP}/idempotent-extra-branch"
+          cp -R "${out}" "${extra_branch}"
+          sed -i 's/branches: \[main\]/branches: [main, feature-parent]/' "${extra_branch}/.github/workflows/ci.yml"
+          expect_fail "${extra_branch}" "without scoping branches to the default branch"
+          inline_pr="${RUNNER_TEMP}/idempotent-inline-pr"
+          cp -R "${out}" "${inline_pr}"
+          cat > "${inline_pr}/.github/workflows/inline.yml" <<'EOF'
+          name: inline
+          on: { pull_request: { branches: [main] } }
+          permissions: {}
+          jobs:
+            ok:
+              runs-on: ubuntu-latest
+              steps:
+                - run: echo ok
+          EOF
+          dotnet run dotnet/scripts/check-conformance.cs -- --repo "${inline_pr}" --require-answers --expected-sha "${SHA}" \
+            --base-packages dotnet/base-packages.json
           unpinned_action="${RUNNER_TEMP}/idempotent-unpinned-action"
           cp -R "${out}" "${unpinned_action}"
           sed -i 's/actions\/checkout@[0-9a-f]\{40\}/actions\/checkout@v4/' "${unpinned_action}/.github/workflows/ci.yml"

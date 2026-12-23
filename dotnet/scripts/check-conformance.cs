@@ -1124,11 +1124,11 @@ static void CheckWorkflowPins(string repoDir, List<string> findings, Dictionary<
         }
 
         // Pull request triggers must scope `branches:` to the default branch so stacked PRs skip CI.
-        CheckPullRequestBranchScope(rel, text, findings);
+        CheckPullRequestBranchScope(repoDir, rel, text, findings);
     }
 }
 
-static void CheckPullRequestBranchScope(string rel, string text, List<string> findings)
+static void CheckPullRequestBranchScope(string repoDir, string rel, string text, List<string> findings)
 {
     var lines = text.ReplaceLineEndings("\n").Split('\n');
     var onIndex = -1;
@@ -1146,11 +1146,19 @@ static void CheckPullRequestBranchScope(string rel, string text, List<string> fi
         return;
     }
 
+    var defaultBranch = ResolveDefaultBranch(repoDir);
     var onLine = StripYamlComment(lines[onIndex]);
     var afterColon = onLine[(onLine.IndexOf(':', StringComparison.Ordinal) + 1)..].Trim();
     if (afterColon.Length > 0)
     {
-        if (Regex.IsMatch(afterColon, @"\bpull_request\b"))
+        if (!Regex.IsMatch(afterColon, @"\bpull_request\b"))
+        {
+            return;
+        }
+
+        // Handle inline flow mappings such as `on: { pull_request: { branches: [main] } }`.
+        var inlinePr = ExtractInlineMapping(afterColon, "pull_request");
+        if (inlinePr is null || !InlineMappingRestrictsToDefaultBranch(inlinePr, defaultBranch))
         {
             findings.Add($"{rel} triggers on pull_request without scoping branches to the default branch (stacked PRs would run CI).");
         }
@@ -1187,8 +1195,19 @@ static void CheckPullRequestBranchScope(string rel, string text, List<string> fi
         return;
     }
 
-    var hasBranches = false;
-    var hasWildcard = false;
+    var prLine = StripYamlComment(lines[prIndex]);
+    var afterPrColon = prLine[(prLine.IndexOf(':', StringComparison.Ordinal) + 1)..].Trim();
+    if (afterPrColon.Length > 0)
+    {
+        if (!InlineMappingRestrictsToDefaultBranch(afterPrColon, defaultBranch))
+        {
+            findings.Add($"{rel} triggers on pull_request without scoping branches to the default branch (stacked PRs would run CI).");
+        }
+
+        return;
+    }
+
+    List<string>? branches = null;
     for (var i = prIndex + 1; i < lines.Length; i++)
     {
         var stripped = StripYamlComment(lines[i]);
@@ -1206,14 +1225,11 @@ static void CheckPullRequestBranchScope(string rel, string text, List<string> fi
         var trimmed = stripped.TrimStart();
         if (Regex.IsMatch(trimmed, @"^branches\s*:"))
         {
-            hasBranches = true;
+            branches = [];
             var inlineVal = trimmed[(trimmed.IndexOf(':', StringComparison.Ordinal) + 1)..].Trim();
             if (inlineVal.Length > 0)
             {
-                if (inlineVal.Contains('*', StringComparison.Ordinal))
-                {
-                    hasWildcard = true;
-                }
+                branches.AddRange(ParseYamlSequenceItems(inlineVal));
             }
             else
             {
@@ -1230,9 +1246,14 @@ static void CheckPullRequestBranchScope(string rel, string text, List<string> fi
                         break;
                     }
 
-                    if (itemLine.Contains('*', StringComparison.Ordinal))
+                    var itemTrimmed = itemLine.TrimStart();
+                    if (itemTrimmed.StartsWith('-', StringComparison.Ordinal))
                     {
-                        hasWildcard = true;
+                        var val = UnquoteYamlScalar(itemTrimmed[1..].Trim());
+                        if (val.Length > 0)
+                        {
+                            branches.Add(val);
+                        }
                     }
                 }
             }
@@ -1241,10 +1262,154 @@ static void CheckPullRequestBranchScope(string rel, string text, List<string> fi
         }
     }
 
-    if (!hasBranches || hasWildcard)
+    if (branches is null || !AreOnlyDefaultBranch(branches, defaultBranch))
     {
         findings.Add($"{rel} triggers on pull_request without scoping branches to the default branch (stacked PRs would run CI).");
     }
+}
+
+static string? ResolveDefaultBranch(string repoDir)
+{
+    if (!Directory.Exists(Path.Combine(repoDir, ".git")) && !File.Exists(Path.Combine(repoDir, ".git")))
+    {
+        return null;
+    }
+
+    var psi = new ProcessStartInfo("git")
+    {
+        WorkingDirectory = repoDir,
+        RedirectStandardOutput = true,
+        RedirectStandardError = true,
+        UseShellExecute = false,
+    };
+    psi.ArgumentList.Add("symbolic-ref");
+    psi.ArgumentList.Add("--quiet");
+    psi.ArgumentList.Add("--short");
+    psi.ArgumentList.Add("refs/remotes/origin/HEAD");
+
+    using var process = Process.Start(psi);
+    if (process is null)
+    {
+        return null;
+    }
+
+    var output = process.StandardOutput.ReadToEnd().Trim();
+    process.WaitForExit();
+    if (process.ExitCode != 0 || output.Length == 0)
+    {
+        return null;
+    }
+
+    const string Prefix = "origin/";
+    return output.StartsWith(Prefix, StringComparison.Ordinal) ? output[Prefix.Length..] : output;
+}
+
+static bool AreOnlyDefaultBranch(IReadOnlyList<string> branches, string? defaultBranch)
+{
+    if (branches.Count != 1)
+    {
+        return false;
+    }
+
+    var branch = branches[0];
+    if (branch.Contains('*', StringComparison.Ordinal))
+    {
+        return false;
+    }
+
+    return defaultBranch is not null
+        ? string.Equals(branch, defaultBranch, StringComparison.Ordinal)
+        : branch is "main" or "master";
+}
+
+static bool InlineMappingRestrictsToDefaultBranch(string mapping, string? defaultBranch)
+{
+    var trimmed = mapping.Trim();
+    if (!trimmed.StartsWith('{', StringComparison.Ordinal) || !trimmed.EndsWith('}', StringComparison.Ordinal))
+    {
+        return false;
+    }
+
+    var inner = trimmed[1..^1];
+    var match = Regex.Match(inner, @"(?:^|[,{\s])branches\s*:\s*(\[[^\]]*\]|[^,}]+)");
+    if (!match.Success)
+    {
+        return false;
+    }
+
+    var branches = ParseYamlSequenceItems(match.Groups[1].Value.Trim());
+    return AreOnlyDefaultBranch(branches, defaultBranch);
+}
+
+static string? ExtractInlineMapping(string flowMapping, string key)
+{
+    var match = Regex.Match(flowMapping, $@"(?:^|[,{{\s]){Regex.Escape(key)}\s*:\s*\{{");
+    if (!match.Success)
+    {
+        return null;
+    }
+
+    var start = match.Index + match.Length - 1;
+    var depth = 0;
+    var inSingle = false;
+    var inDouble = false;
+    for (var i = start; i < flowMapping.Length; i++)
+    {
+        var c = flowMapping[i];
+        if (c == '\'' && !inDouble)
+        {
+            inSingle = !inSingle;
+        }
+        else if (c == '"' && !inSingle)
+        {
+            inDouble = !inDouble;
+        }
+        else if (!inSingle && !inDouble)
+        {
+            if (c == '{')
+            {
+                depth++;
+            }
+            else if (c == '}')
+            {
+                depth--;
+                if (depth == 0)
+                {
+                    return flowMapping[start..(i + 1)];
+                }
+            }
+        }
+    }
+
+    return null;
+}
+
+static List<string> ParseYamlSequenceItems(string value)
+{
+    var trimmed = value.Trim();
+    if (trimmed.StartsWith('[', StringComparison.Ordinal) && trimmed.EndsWith(']', StringComparison.Ordinal))
+    {
+        var inner = trimmed[1..^1];
+        return
+        [
+            .. inner.Split(',', StringSplitOptions.RemoveEmptyEntries)
+                .Select(static s => UnquoteYamlScalar(s.Trim()))
+                .Where(static s => s.Length > 0),
+        ];
+    }
+
+    var scalar = UnquoteYamlScalar(trimmed);
+    return scalar.Length > 0 ? [scalar] : [];
+}
+
+static string UnquoteYamlScalar(string value)
+{
+    if (value.Length >= 2 && ((value[0] == '\'' && value[^1] == '\'') || (value[0] == '"' && value[^1] == '"')))
+    {
+        return value[1..^1].Trim();
+    }
+
+    return value;
 }
 
 static string StripYamlComment(string line)
