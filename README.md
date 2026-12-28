@@ -13,6 +13,7 @@ through mechanisms it already uses, pinned to one commit.
 | `dotnet/Common.TargetFramework.targets` | Gives a project that names no framework `net11.0`, after its project file, so `TargetFrameworks` multi-targets | Imported by `Common.props` when the `Build` group lists it |
 | `dotnet/Common.targets` | Sets `PrivateAssets` on Paket's package references after restore | Imported from `Directory.Build.targets` |
 | `dotnet/BannedSymbols.txt` | Globally banned APIs (legacy collections, mutable list batch ops, `Console.Write*`, `Task.Run`, `DateTime.Now`, `System.Text.Json.Nodes`) | Added by `Common.props`; extend in root `BannedSymbols.txt` |
+| `dotnet/analyzers/Foundations.Analyzers/` | Prototype C# Roslyn analyzer (`FND001`) banning silent `catch` blocks ([contract](docs/fnd001-silent-catch.md)) | Prototype here before promotion into `Diffra.Guardrails`; twin rule `foundations/no-silent-catch` lives in `ts/eslint/` |
 | `dotnet/base-packages.json` | Canonical Paket `Main`-group headers, base package pin policies, coupled pairs, and version floors | Read by `check-conformance.cs` |
 | `dotnet/scripts/coverage-floor.cs` | Line and branch coverage ratchet over coverlet JSON reports | Run by the reusable workflow |
 | `dotnet/scripts/cli-matrix.cs` | Publishes JIT/AOT/ReadyToRun flavours, checks parity against JIT, and benchmarks startup and throughput | `dotnet run` locally or in CI |

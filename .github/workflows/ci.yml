@@ -83,6 +83,37 @@ jobs:
             echo "::error::Expected exactly RS0030, got: ${codes}"
             exit 1
           fi
+      - name: Build, test, and verify packaging of the FND001 prototype analyzer
+        run: |
+          set -euo pipefail
+          dotnet build ../../dotnet/analyzers/Foundations.Analyzers/Foundations.Analyzers.csproj -c Release
+          dotnet test --project ../Foundations.Analyzers.Tests/Foundations.Analyzers.Tests.csproj -c Release
+          pack_out="${RUNNER_TEMP}/analyzers-pack"
+          dotnet pack ../../dotnet/analyzers/Foundations.Analyzers/Foundations.Analyzers.csproj -c Release --no-build -o "${pack_out}"
+          listing="$(unzip -l "${pack_out}"/Foundations.Analyzers.*.nupkg)"
+          grep -qF 'analyzers/dotnet/cs/Foundations.Analyzers.dll' <<< "${listing}"
+          nuspec="$(unzip -p "${pack_out}"/Foundations.Analyzers.*.nupkg Foundations.Analyzers.nuspec)"
+          if grep -q '<dependencies>' <<< "${nuspec}"; then
+            echo "${nuspec}"
+            echo "::error::Foundations.Analyzers package must not declare runtime dependencies."
+            exit 1
+          fi
+      - name: The FND001 prototype analyzer makes silent catch blocks build errors
+        run: |
+          set -euo pipefail
+          dotnet build src/SilentCatchValid -c Release
+          log="${RUNNER_TEMP}/silent-catch.log"
+          if dotnet build src/SilentCatchProbe -c Release > "${log}" 2>&1; then
+            echo "::error::SilentCatchProbe built despite silent catch violations."
+            exit 1
+          fi
+          codes="$(grep -oE 'error [A-Z]+[0-9]+' "${log}" | sort -u | tr '\n' ' ')"
+          echo "Errors: ${codes}"
+          if [ "${codes}" != "error FND001 " ]; then
+            cat "${log}"
+            echo "::error::Expected exactly FND001, got: ${codes}"
+            exit 1
+          fi
       - name: CS1591 is suppressed for non-packable projects and enforced for packable libraries
         run: |
           set -euo pipefail
@@ -1062,6 +1093,32 @@ jobs:
             exit 1
           fi
 
+  # TypeScript ESLint baseline: verifies custom rules such as foundations/no-silent-catch against good and bad fixtures.
+  ts-eslint:
+    name: ts-eslint
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: tests/ts-eslint
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@a3252b78c470c02df07e9d59298aecedc3ccdd6d # v3.0.0
+        with:
+          version: 12.18.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24"
+      - name: Install dependencies and run ESLint baseline tests
+        run: |
+          set -euo pipefail
+          pnpm install
+          pnpm test
+
   # Extension and filename rules: no shell or PowerShell scripts, and only the repo's language stack under scripts/.
   lint:
     name: lint
@@ -1112,6 +1169,7 @@ jobs:
       - templates
       - template-builds
       - template-idempotency
+      - ts-eslint
       - lint
       - pr-title
     runs-on: ubuntu-latest
