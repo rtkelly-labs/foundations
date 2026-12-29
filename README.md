@@ -1,7 +1,6 @@
 # foundations
 
-Shared build and CI tooling for the rtkelly-labs ecosystem. Today it holds the C# baseline. A repo pulls it in
-through mechanisms it already uses, pinned to one commit.
+Shared build and CI tooling for rtkelly-labs. Pin all components to one commit.
 
 | Path | What it is | How a repo uses it |
 | --- | --- | --- |
@@ -14,6 +13,7 @@ through mechanisms it already uses, pinned to one commit.
 | `dotnet/Common.targets` | Sets `PrivateAssets` on Paket's package references after restore | Imported from `Directory.Build.targets` |
 | `dotnet/BannedSymbols.txt` | Globally banned APIs (legacy collections, mutable list batch ops, `Console.Write*`, `Task.Run`, `DateTime.Now`, `System.Text.Json.Nodes`) | Added by `Common.props`; extend in root `BannedSymbols.txt` |
 | `dotnet/base-packages.json` | Canonical Paket `Main`-group headers, base package pin policies, coupled pairs, and version floors | Read by `check-conformance.cs` |
+| [`.github/actions/format`](.github/actions/format/README.md) | JSON, YAML and text formatting | CI or local Node.js |
 | `dotnet/scripts/coverage-floor.cs` | Line and branch coverage ratchet over coverlet JSON reports | Run by the reusable workflow |
 | `dotnet/scripts/cli-matrix.cs` | Publishes JIT/AOT/ReadyToRun flavours, checks parity against JIT, and benchmarks startup and throughput | `dotnet run` locally or in CI |
 | `dotnet/scripts/require-jobs-succeeded.cs` | Fails unless every needed job succeeded or was skipped | `dotnet run` from an aggregate `ci` job |
@@ -24,7 +24,7 @@ through mechanisms it already uses, pinned to one commit.
 | `copier.yml` + `templates/*/` | Copier templates that compose in one repository | See [docs/templates.md](docs/templates.md) |
 | `.github/workflows/dotnet-ci.yml` | Reusable .NET workflow: analyze, format, sharded tests with coverage, coverage ratchet | `uses:` from the repo's CI |
 | `.github/workflows/ts-ci.yml` | Reusable TypeScript UI workflow: pnpm install, lint, typecheck, test, build, optional token check | `uses:` from the repo's CI |
-| `docs/repo-docs.md` | The docs standard: what a repository's docs hold, what stays out, how links work | Read it; the check covers the rules a script can decide |
+| `docs/repo-docs.md` | Documentation and linking rules | Enforced by the docs check where possible |
 | `dotnet/scripts/docs-check.cs` | Checks Markdown against the docs standard: links, plan headings, plan files, word budgets, forbidden text | `dotnet run`, or the docs workflow |
 | `.github/workflows/docs.yml` | Reusable workflow running the docs check; works in any repository | `uses:` from the repo's CI |
 
