@@ -1,4 +1,5 @@
 import tseslint from 'typescript-eslint';
+import { foundationsPlugin } from './no-silent-catch.mjs';
 
 /**
  * Shared strict TypeScript ESLint flat config baseline.
@@ -18,6 +19,12 @@ export function createBaseConfig(options = {}) {
     {
       files,
       extends: [tseslint.configs.recommended],
+      plugins: {
+        foundations: foundationsPlugin,
+      },
+      rules: {
+        'foundations/no-silent-catch': 'error',
+      },
     },
     ...extra,
   );

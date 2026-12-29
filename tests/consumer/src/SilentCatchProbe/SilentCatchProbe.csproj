@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Must fail to build: the FND001 prototype analyzer rejects silent catch blocks. -->
+  <ItemGroup>
+    <ProjectReference Include="../../../../dotnet/analyzers/Foundations.Analyzers/Foundations.Analyzers.csproj"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false" />
+  </ItemGroup>
+</Project>

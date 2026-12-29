@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="$(MSBuildThisFileDirectory)../../dotnet/Common.props" />
+  <Import Project="$(MSBuildThisFileDirectory)../../dotnet/Common.Tests.props" />
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.14.0" />
+    <PackageReference Include="xunit.v3.mtp-v2" Version="4.0.3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../dotnet/analyzers/Foundations.Analyzers/Foundations.Analyzers.csproj" />
+  </ItemGroup>
+</Project>
