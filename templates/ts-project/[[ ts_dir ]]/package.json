@@ -37,7 +37,7 @@
 [% endif %]  },
   "devDependencies": {
     "@ls-lint/ls-lint": "^2.3.2",
-    "@rtkelly-labs/foundations-ts": "github:rtkelly-labs/foundations#[[ foundations_sha ]]&path:/ts",
+    "@umbound/foundations-ts": "github:umbound/foundations#[[ foundations_sha ]]&path:/ts",
 [% if ts_archetype != 'ts-lib' and use_design_system %][% if ts_archetype == 'vite-ui' %]    "@tailwindcss/vite": "^4.3.3",
 [% else %]    "@tailwindcss/postcss": "^4.3.3",
 [% endif %]    "@tailwindcss/typography": "^0.5.20",

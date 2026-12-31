@@ -1,5 +1,5 @@
 {
-  "extends": "@rtkelly-labs/foundations-ts/tsconfig.[% if ts_archetype == 'ts-lib' %]base[% else %]react[% endif %].json",
+  "extends": "@umbound/foundations-ts/tsconfig.[% if ts_archetype == 'ts-lib' %]base[% else %]react[% endif %].json",
 [% if ts_archetype == 'next-ui' %]  "compilerOptions": {
     "plugins": [{ "name": "next" }]
   },

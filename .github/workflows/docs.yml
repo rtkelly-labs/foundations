@@ -6,7 +6,7 @@ name: docs
 #   docs:
 #     permissions:
 #       contents: read
-#     uses: rtkelly-labs/foundations/.github/workflows/docs.yml@<sha>
+#     uses: umbound/foundations/.github/workflows/docs.yml@<sha>
 #     with:
 #       foundations-ref: <sha>   # the same SHA as in `uses:`
 #       strict: false           # true once the repository has no warnings
@@ -47,7 +47,7 @@ jobs:
       # is checked as committed.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          repository: rtkelly-labs/foundations
+          repository: umbound/foundations
           ref: ${{ inputs.foundations-ref }}
           path: .foundations
           persist-credentials: false

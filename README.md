@@ -1,6 +1,6 @@
 # foundations
 
-Shared build and CI tooling for the rtkelly-labs ecosystem. Today it holds the C# baseline. A repo pulls it in
+Shared build and CI tooling for the umbound ecosystem. Today it holds the C# baseline. A repo pulls it in
 through mechanisms it already uses, pinned to one commit.
 
 | Path | What it is | How a repo uses it |
@@ -19,8 +19,8 @@ through mechanisms it already uses, pinned to one commit.
 | `dotnet/scripts/require-jobs-succeeded.cs` | Fails unless every needed job succeeded or was skipped | `dotnet run` from an aggregate `ci` job |
 | `dotnet/scripts/check-conformance.cs` | Verifies Copier answers, SHA parity, Paket, `.slnx`, `git-pins.json`, and TS UI invariants | `dotnet run` in CI or locally |
 | `dotnet/scripts/git-restore.cs` | Shallow sparse git restore for `git-pins.json` ([design](docs/shallow-git-restore.md)) | `dotnet run`, `dotnet-ci.yml`, or `.github/actions/git-restore` |
-| `.github/actions/git-restore` | Composite action caching and running `git-restore.cs` | `uses: rtkelly-labs/foundations/.github/actions/git-restore@<sha>` |
-| `ts/` | Shared TypeScript (`tsconfig.*.json`), ESLint (`base.mjs`, `react.mjs`), and `ls-lint.yml` baseline (`@rtkelly-labs/foundations-ts`) | Installed from this repo at a pinned commit (`github:rtkelly-labs/foundations#<sha>&path:/ts`; not on npm yet), then extended from `tsconfig.json` and `eslint.config.mjs` |
+| `.github/actions/git-restore` | Composite action caching and running `git-restore.cs` | `uses: umbound/foundations/.github/actions/git-restore@<sha>` |
+| `ts/` | Shared TypeScript (`tsconfig.*.json`), ESLint (`base.mjs`, `react.mjs`), and `ls-lint.yml` baseline (`@umbound/foundations-ts`) | Installed from this repo at a pinned commit (`github:umbound/foundations#<sha>&path:/ts`; not on npm yet), then extended from `tsconfig.json` and `eslint.config.mjs` |
 | `copier.yml` + `templates/*/` | Copier templates that compose in one repository | See [docs/templates.md](docs/templates.md) |
 | `.github/workflows/dotnet-ci.yml` | Reusable .NET workflow: analyze, format, sharded tests with coverage, coverage ratchet | `uses:` from the repo's CI |
 | `.github/workflows/ts-ci.yml` | Reusable TypeScript UI workflow: pnpm install, lint, typecheck, test, build, optional token check | `uses:` from the repo's CI |
@@ -35,8 +35,8 @@ See [VISION.md](VISION.md) for the high-level purpose and boundaries.
 Each run applies one template:
 
 ```sh
-uvx copier copy -d template=repo gh:rtkelly-labs/foundations ./my-repo && cd my-repo
-uvx copier copy --data-file .copier/repo.yml -d template=dotnet-solution gh:rtkelly-labs/foundations .
+uvx copier copy -d template=repo gh:umbound/foundations ./my-repo && cd my-repo
+uvx copier copy --data-file .copier/repo.yml -d template=dotnet-solution gh:umbound/foundations .
 uvx copier update -a .copier/repo.yml   # one answers file per run
 ```
 
@@ -53,10 +53,10 @@ Add a `Build` group to `paket.dependencies` with a single `git` pin. Do not add 
 
 ```
 group Build
-  git https://github.com/rtkelly-labs/foundations.git <sha>
+  git https://github.com/umbound/foundations.git <sha>
 ```
 
-Paket clones the public repository into `paket-files/build/github.com/rtkelly-labs/foundations/` without a token (legacy `github` pins need an [auth key](docs/paket-auth.md)).
+Paket clones the public repository into `paket-files/build/github.com/umbound/foundations/` without a token (legacy `github` pins need an [auth key](docs/paket-auth.md)).
 
 Then do three things:
 
@@ -74,7 +74,7 @@ dotnet tool restore && dotnet paket restore
 
 ```xml
 <Project>
-  <Import Project="$(MSBuildThisFileDirectory)paket-files/build/github.com/rtkelly-labs/foundations/dotnet/Common.props" />
+  <Import Project="$(MSBuildThisFileDirectory)paket-files/build/github.com/umbound/foundations/dotnet/Common.props" />
 
   <!-- The coverage ratchet reads these literally from this file. -->
   <PropertyGroup>
@@ -93,7 +93,7 @@ dotnet tool restore && dotnet paket restore
     <!-- Build-time-only packages that must not flow to referencing projects. The banned-API analyzer is always private. -->
     <PaketPrivatePackages>Microsoft.EntityFrameworkCore.Design</PaketPrivatePackages>
   </PropertyGroup>
-  <Import Project="$(MSBuildThisFileDirectory)paket-files/build/github.com/rtkelly-labs/foundations/dotnet/Common.targets" />
+  <Import Project="$(MSBuildThisFileDirectory)paket-files/build/github.com/umbound/foundations/dotnet/Common.targets" />
 </Project>
 ```
 
@@ -133,7 +133,7 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     permissions:
       contents: read
-    uses: rtkelly-labs/foundations/.github/workflows/dotnet-ci.yml@<sha>
+    uses: umbound/foundations/.github/workflows/dotnet-ci.yml@<sha>
     with:
       solution: app.slnx
       shards: >-
@@ -154,7 +154,7 @@ jobs:
       - run: dotnet tool restore && dotnet paket restore --group Build
       - env:
           NEEDS_JSON: ${{ toJSON(needs) }}
-        run: dotnet run paket-files/build/github.com/rtkelly-labs/foundations/dotnet/scripts/require-jobs-succeeded.cs
+        run: dotnet run paket-files/build/github.com/umbound/foundations/dotnet/scripts/require-jobs-succeeded.cs
 ```
 
 | Input | Default | Meaning |
@@ -165,7 +165,7 @@ jobs:
 | `analyze-args` | `""` | Extra arguments for the analyzer build, such as `-warnaserror` |
 | `dotnet-version` | `""` | More SDKs for the test shards, one per line, such as `10.0.x` for tests that also target net10.0 |
 | `timeout-minutes` | `10` | Per job |
-| `foundations-path` | `paket-files/build/github.com/rtkelly-labs/foundations` | Where Paket restores the files |
+| `foundations-path` | `paket-files/build/github.com/umbound/foundations` | Where Paket restores the files |
 
 The jobs report as `<caller job> / analyze`, `<caller job> / format`, `<caller job> / dotnet (<shard>)` and
 `<caller job> / dotnet-coverage`. Make the aggregate `ci` job the required check, not these.
@@ -175,7 +175,7 @@ The jobs report as `<caller job> / analyze`, `<caller job> / format`, `<caller j
 The `dotnet-cli` template generates all of this for a new CLI; see [docs/templates.md](docs/templates.md).
 
 In the CLI's csproj, set `<CliDistribution>aot</CliDistribution>` (or `r2r`), then import
-`$(RepoRoot)paket-files/build/github.com/rtkelly-labs/foundations/dotnet/Common.Cli.props` below that property group.
+`$(RepoRoot)paket-files/build/github.com/umbound/foundations/dotnet/Common.Cli.props` below that property group.
 
 Call the native workflow from `ci.yml`. Every pull request builds `linux-x64`; the full matrix runs on `main`, on the
 nightly schedule and on pull requests labelled `native`:
@@ -210,7 +210,7 @@ jobs:
     needs: rids
     permissions:
       contents: read
-    uses: rtkelly-labs/foundations/.github/workflows/dotnet-cli-native.yml@<sha>
+    uses: umbound/foundations/.github/workflows/dotnet-cli-native.yml@<sha>
     with:
       project: src/SampleCli/SampleCli.csproj
       rids: ${{ needs.rids.outputs.matrix }}
@@ -232,7 +232,7 @@ Add `native` to the aggregate `ci` job's `needs`.
 | `bench` / `bench-runs` | `false` / `9` | Benchmark JIT against native, into the job summary |
 | `timeout-minutes` | `30` | Per job |
 | `working-directory` | `.` | Folder holding `global.json` and the project |
-| `foundations-path` | `paket-files/build/github.com/rtkelly-labs/foundations` | Where Paket restores the files |
+| `foundations-path` | `paket-files/build/github.com/umbound/foundations` | Where Paket restores the files |
 
 Jobs report as `<caller job> / native (<rid>)`. Each uploads `cli-<rid>` (the executable, `LICENSE`, `README.md`;
 artifacts drop the executable bit) and `cli-<rid>-matrix` (`variants.json`, bench reports, metrics).
@@ -244,7 +244,7 @@ jobs:
   workflow-lint:
     permissions:
       contents: read
-    uses: rtkelly-labs/foundations/.github/workflows/workflow-lint.yml@<sha>
+    uses: umbound/foundations/.github/workflows/workflow-lint.yml@<sha>
 ```
 
 Runs `actionlint` and `zizmor`. Reusable workflows skip stacked PRs; `check-conformance.cs` enforces branch-scoped `pull_request`, SHA pins and `permissions:`.
@@ -256,7 +256,7 @@ jobs:
   docs:
     permissions:
       contents: read
-    uses: rtkelly-labs/foundations/.github/workflows/docs.yml@<sha>
+    uses: umbound/foundations/.github/workflows/docs.yml@<sha>
     with:
       foundations-ref: <sha>
 ```
@@ -270,7 +270,7 @@ Bump the SHA everywhere it appears, all in one pull request:
 - the `uses:` refs
 - the `paket.dependencies` `git` pin
 - `paket.lock`, by running `dotnet paket update --group Build`
-- the `@rtkelly-labs/foundations-ts` entry in each `package.json`, then `pnpm install`
+- the `@umbound/foundations-ts` entry in each `package.json`, then `pnpm install`
 - `foundations_sha` in each `.copier/*.yml`
 
 `check-conformance.cs` fails when any two of these disagree. Dependency bots do not update Paket `git` pins.

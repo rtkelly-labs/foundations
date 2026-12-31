@@ -121,7 +121,7 @@ jobs:
       - name: All shared scripts build cleanly under consumer settings
         run: |
           set -euo pipefail
-          stage="paket-files/build/github.com/rtkelly-labs/foundations/dotnet/scripts"
+          stage="paket-files/build/github.com/umbound/foundations/dotnet/scripts"
           mkdir -p "${stage}"
           cp ../../dotnet/scripts/*.cs "${stage}/"
           for script in "${stage}"/*.cs; do
@@ -285,7 +285,7 @@ jobs:
     env:
       DOTNET_NOLOGO: "true"
       DOTNET_CLI_TELEMETRY_OPTOUT: "true"
-      MATRIX: paket-files/build/github.com/rtkelly-labs/foundations/dotnet/scripts/cli-matrix.cs
+      MATRIX: paket-files/build/github.com/umbound/foundations/dotnet/scripts/cli-matrix.cs
     defaults:
       run:
         working-directory: tests/consumer
@@ -690,7 +690,7 @@ jobs:
           if [ "${TARGET_FRAMEWORKS}" != net11.0 ]; then
             # The template pins the whole repository via Paket git, so Common.TargetFramework.targets and
             # Common.Pack.targets are restored and every project multi-targets from the root props, as README shows.
-            build=paket-files/build/github.com/rtkelly-labs/foundations
+            build=paket-files/build/github.com/umbound/foundations
             sed -i 's#</Project>#  <PropertyGroup>\n    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>\n  </PropertyGroup>\n</Project>#' Directory.Build.props
           fi
           # What each dotnet-library's after-copy message asks for.
@@ -877,7 +877,7 @@ jobs:
         run: |
           set -euo pipefail
           out="${RUNNER_TEMP}/matrix"
-          dotnet run paket-files/build/github.com/rtkelly-labs/foundations/dotnet/scripts/cli-matrix.cs -- publish \
+          dotnet run paket-files/build/github.com/umbound/foundations/dotnet/scripts/cli-matrix.cs -- publish \
             --project src/SampleApp.Cli/SampleApp.Cli.csproj --rid linux-x64 --out "${out}" --flavours jit,aot 2>&1 | tee "${RUNNER_TEMP}/publish.log"
           if grep -E '\bIL[0-9]{4}\b' "${RUNNER_TEMP}/publish.log"; then
             echo "::error::The publish reported trim or AOT diagnostics."
@@ -911,7 +911,7 @@ jobs:
         working-directory: ${{ runner.temp }}/starter
         run: |
           set -euo pipefail
-          dotnet run paket-files/build/github.com/rtkelly-labs/foundations/dotnet/scripts/cli-matrix.cs -- parity --cases matrix/sampleapp-cli/cases.json \
+          dotnet run paket-files/build/github.com/umbound/foundations/dotnet/scripts/cli-matrix.cs -- parity --cases matrix/sampleapp-cli/cases.json \
             --oracle "${RUNNER_TEMP}/matrix/jit/sampleapp-cli" --candidate "aot=${RUNNER_TEMP}/matrix/aot/sampleapp-cli"
       - name: actionlint over the generated native workflow
         if: matrix.cli_template
@@ -964,7 +964,7 @@ jobs:
           {
             "pins": [
               {
-                "repo": "https://github.com/rtkelly-labs/foundations.git",
+                "repo": "https://github.com/umbound/foundations.git",
                 "sha": "${PIN_SHA}",
                 "paths": ["dotnet"],
                 "dest": ".pins/foundations"

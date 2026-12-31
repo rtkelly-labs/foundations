@@ -5,7 +5,7 @@ name: workflow-lint
 #   workflow-lint:
 #     permissions:
 #       contents: read
-#     uses: rtkelly-labs/foundations/.github/workflows/workflow-lint.yml@<sha>
+#     uses: umbound/foundations/.github/workflows/workflow-lint.yml@<sha>
 
 on:
   workflow_call:

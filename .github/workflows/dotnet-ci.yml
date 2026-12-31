@@ -11,7 +11,7 @@ name: dotnet-ci
 #     if: needs.changes.outputs.code == 'true'
 #     permissions:
 #       contents: read
-#     uses: rtkelly-labs/foundations/.github/workflows/dotnet-ci.yml@<sha>
+#     uses: umbound/foundations/.github/workflows/dotnet-ci.yml@<sha>
 #     with:
 #       solution: app.slnx
 #       shards: >-
@@ -56,7 +56,7 @@ on:
       foundations-path:
         description: Where Paket restores the foundations files. Falls back to the legacy github path if not found.
         type: string
-        default: paket-files/build/github.com/rtkelly-labs/foundations
+        default: paket-files/build/github.com/umbound/foundations
 
 permissions: {}
 
@@ -122,8 +122,8 @@ jobs:
         run: |
           set -euo pipefail
           foundations_dir="${FOUNDATIONS}"
-          if [ ! -f "${foundations_dir}/dotnet/scripts/git-restore.cs" ] && [ -f "paket-files/build/rtkelly-labs/foundations/dotnet/scripts/git-restore.cs" ]; then
-            foundations_dir="paket-files/build/rtkelly-labs/foundations"
+          if [ ! -f "${foundations_dir}/dotnet/scripts/git-restore.cs" ] && [ -f "paket-files/build/umbound/foundations/dotnet/scripts/git-restore.cs" ]; then
+            foundations_dir="paket-files/build/umbound/foundations"
           fi
           dotnet run "${foundations_dir}/dotnet/scripts/git-restore.cs" -- --manifest git-pins.json
       - name: Restore solution
@@ -188,8 +188,8 @@ jobs:
         run: |
           set -euo pipefail
           foundations_dir="${FOUNDATIONS}"
-          if [ ! -f "${foundations_dir}/dotnet/scripts/git-restore.cs" ] && [ -f "paket-files/build/rtkelly-labs/foundations/dotnet/scripts/git-restore.cs" ]; then
-            foundations_dir="paket-files/build/rtkelly-labs/foundations"
+          if [ ! -f "${foundations_dir}/dotnet/scripts/git-restore.cs" ] && [ -f "paket-files/build/umbound/foundations/dotnet/scripts/git-restore.cs" ]; then
+            foundations_dir="paket-files/build/umbound/foundations"
           fi
           dotnet run "${foundations_dir}/dotnet/scripts/git-restore.cs" -- --manifest git-pins.json
       - name: Restore solution
@@ -282,8 +282,8 @@ jobs:
         run: |
           set -euo pipefail
           foundations_dir="${FOUNDATIONS}"
-          if [ ! -f "${foundations_dir}/dotnet/scripts/git-restore.cs" ] && [ -f "paket-files/build/rtkelly-labs/foundations/dotnet/scripts/git-restore.cs" ]; then
-            foundations_dir="paket-files/build/rtkelly-labs/foundations"
+          if [ ! -f "${foundations_dir}/dotnet/scripts/git-restore.cs" ] && [ -f "paket-files/build/umbound/foundations/dotnet/scripts/git-restore.cs" ]; then
+            foundations_dir="paket-files/build/umbound/foundations"
           fi
           dotnet run "${foundations_dir}/dotnet/scripts/git-restore.cs" -- --manifest git-pins.json
       - name: Restore solution
@@ -384,7 +384,7 @@ jobs:
           shopt -s nullglob
           reports=(TestResults/coverage.*.json)
           foundations_dir="${FOUNDATIONS}"
-          if [ ! -f "${foundations_dir}/dotnet/scripts/coverage-floor.cs" ] && [ -f "paket-files/build/rtkelly-labs/foundations/dotnet/scripts/coverage-floor.cs" ]; then
-            foundations_dir="paket-files/build/rtkelly-labs/foundations"
+          if [ ! -f "${foundations_dir}/dotnet/scripts/coverage-floor.cs" ] && [ -f "paket-files/build/umbound/foundations/dotnet/scripts/coverage-floor.cs" ]; then
+            foundations_dir="paket-files/build/umbound/foundations"
           fi
           dotnet run "${foundations_dir}/dotnet/scripts/coverage-floor.cs" -- "${reports[@]}" --base-props base-Directory.Build.props

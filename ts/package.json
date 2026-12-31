@@ -1,5 +1,5 @@
 {
-  "name": "@rtkelly-labs/foundations-ts",
+  "name": "@umbound/foundations-ts",
   "version": "0.1.0",
   "description": "Shared TypeScript, ESLint, and filesystem governance baselines for TS UI repositories.",
   "type": "module",

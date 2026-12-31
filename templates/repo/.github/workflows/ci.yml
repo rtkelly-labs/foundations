@@ -48,14 +48,14 @@ jobs:
   workflow-lint:
     permissions:
       contents: read
-    uses: rtkelly-labs/foundations/.github/workflows/workflow-lint.yml@[[ foundations_sha ]]
+    uses: umbound/foundations/.github/workflows/workflow-lint.yml@[[ foundations_sha ]]
 [% endif %][% if stack in ['dotnet', 'fullstack'] %]
   dotnet:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     permissions:
       contents: read
-    uses: rtkelly-labs/foundations/.github/workflows/dotnet-ci.yml@[[ foundations_sha ]]
+    uses: umbound/foundations/.github/workflows/dotnet-ci.yml@[[ foundations_sha ]]
     with:
       solution: [[ project_name ]].slnx
       shards: '[{"shard": "core", "projects": "[[ ci_test_projects ]]"}]'
@@ -66,7 +66,7 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     permissions:
       contents: read
-    uses: rtkelly-labs/foundations/.github/workflows/ts-ci.yml@[[ foundations_sha ]]
+    uses: umbound/foundations/.github/workflows/ts-ci.yml@[[ foundations_sha ]]
     with:
       working-directory: "[[ ts_dir ]]"
 [% endif %]
@@ -87,11 +87,11 @@ jobs:
           global-json-file: global.json
       - run: dotnet tool restore && dotnet paket restore --group Build
       - name: Check foundations conformance
-        run: dotnet run paket-files/build/github.com/rtkelly-labs/foundations/dotnet/scripts/check-conformance.cs -- --require-answers
+        run: dotnet run paket-files/build/github.com/umbound/foundations/dotnet/scripts/check-conformance.cs -- --require-answers
       - name: Verify all required jobs succeeded
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
-        run: dotnet run paket-files/build/github.com/rtkelly-labs/foundations/dotnet/scripts/require-jobs-succeeded.cs
+        run: dotnet run paket-files/build/github.com/umbound/foundations/dotnet/scripts/require-jobs-succeeded.cs
 [% else %]      - name: Verify all required jobs succeeded
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}

@@ -7,7 +7,7 @@ name: ts-ci
 #     if: needs.changes.outputs.code == 'true'
 #     permissions:
 #       contents: read
-#     uses: rtkelly-labs/foundations/.github/workflows/ts-ci.yml@<sha>
+#     uses: umbound/foundations/.github/workflows/ts-ci.yml@<sha>
 #     with:
 #       working-directory: frontend
 #       run-tests: true
