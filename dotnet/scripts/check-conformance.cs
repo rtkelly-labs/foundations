@@ -243,6 +243,8 @@ static string? ResolveBasePackagesPath(string repoDir, string? explicitPath)
     [
         Path.Combine(repoDir, "paket-files", "build", "github.com", "umbound", "foundations", "dotnet", "base-packages.json"),
         Path.Combine(repoDir, "paket-files", "build", "umbound", "foundations", "dotnet", "base-packages.json"),
+        Path.Combine(repoDir, "paket-files", "build", "github.com", "rtkelly-labs", "foundations", "dotnet", "base-packages.json"),
+        Path.Combine(repoDir, "paket-files", "build", "rtkelly-labs", "foundations", "dotnet", "base-packages.json"),
     ];
     return candidates.FirstOrDefault(File.Exists);
 }
@@ -252,7 +254,7 @@ static string ExtractBuildGroup(string depsText) =>
         RegexOptions.Multiline | RegexOptions.Singleline | RegexOptions.IgnoreCase).Groups["body"].Value;
 
 static MatchCollection MatchFoundationsGitPins(string buildGroup) =>
-    Regex.Matches(buildGroup, @"^\s*git\s+https://github\.com/umbound/foundations(?:\.git)?\s+([0-9a-fA-F]{40})(?:\s|$)", RegexOptions.Multiline);
+    Regex.Matches(buildGroup, @"^\s*git\s+https://github\.com/(?:umbound|rtkelly-labs)/foundations(?:\.git)?\s+([0-9a-fA-F]{40})(?:\s|$)", RegexOptions.Multiline);
 
 static void CheckDotnetConformance(
     string repoDir,
@@ -276,7 +278,7 @@ static void CheckDotnetConformance(
         var gitMatches = MatchFoundationsGitPins(buildGroup);
         var githubMatches = Regex.Matches(
             depsText,
-            @"github\s+umbound/foundations:([0-9a-fA-F]{40})\s+dotnet/",
+            @"github\s+(?:umbound|rtkelly-labs)/foundations:([0-9a-fA-F]{40})\s+dotnet/",
             RegexOptions.Multiline);
         var paketShas = gitMatches.Select(static m => m.Groups[1].Value)
             .Concat(githubMatches.Select(static m => m.Groups[1].Value))
@@ -1015,12 +1017,13 @@ static void CheckTsConformance(
             foreach (var section in new[] { "dependencies", "devDependencies" })
             {
                 if (!doc.RootElement.TryGetProperty(section, out var deps)
-                    || !deps.TryGetProperty("@umbound/foundations-ts", out var spec))
+                    || (!deps.TryGetProperty("@umbound/foundations-ts", out var spec)
+                        && !deps.TryGetProperty("@rtkelly-labs/foundations-ts", out spec)))
                 {
                     continue;
                 }
 
-                var match = Regex.Match(spec.GetString() ?? string.Empty, @"umbound/foundations#([0-9a-fA-F]+)");
+                var match = Regex.Match(spec.GetString() ?? string.Empty, @"(?:umbound|rtkelly-labs)/foundations#([0-9a-fA-F]+)");
                 if (!match.Success)
                 {
                     continue;
@@ -1050,7 +1053,8 @@ static void CheckTsConformance(
     else
     {
         var text = File.ReadAllText(tsconfigPath);
-        var extendsFoundations = text.Contains("@umbound/foundations-ts", StringComparison.OrdinalIgnoreCase);
+        var extendsFoundations = text.Contains("@umbound/foundations-ts", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("@rtkelly-labs/foundations-ts", StringComparison.OrdinalIgnoreCase);
         var hasStrict = Regex.IsMatch(text, @"""strict""\s*:\s*true");
         if (!extendsFoundations && !hasStrict)
         {
@@ -1093,7 +1097,7 @@ static void CheckWorkflowPins(string repoDir, List<string> findings, Dictionary<
         var lines = text.ReplaceLineEndings("\n").Split('\n');
         var nonScalarLines = StripBlockScalarLines(lines);
 
-        var matches = Regex.Matches(text, @"uses:\s*umbound/foundations/\.github/(?:workflows|actions)/[^\s@]+@([^\s#]+)");
+        var matches = Regex.Matches(text, @"uses:\s*(?:umbound|rtkelly-labs)/foundations/\.github/(?:workflows|actions)/[^\s@]+@([^\s#]+)");
         foreach (Match match in matches)
         {
             var refVal = match.Groups[1].Value.Trim();
