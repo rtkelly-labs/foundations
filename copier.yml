@@ -128,9 +128,8 @@ ts_archetype:
 
 foundations_sha:
   type: str
-  help: Full 40-character commit SHA of umbound/foundations to pin. Every .copier/*.yml records it; keep them equal.
+  help: Full 40-character commit SHA of umbound/foundations to pin (must be from the umbound/foundations migration or later). Every .copier/*.yml records it; keep them equal.
   when: "[[ template != 'dotnet-library' ]]"
-  default: "c033ef688e4596cea5022504bc1a7b78653806b2"
-  validator: "[% if foundations_sha | length != 40 %]Provide a full 40-character commit SHA.[% endif %]"
+  validator: "[% if foundations_sha | length != 40 %]Provide a full 40-character commit SHA.[% elif foundations_sha == 'c033ef688e4596cea5022504bc1a7b78653806b2' %]Provide a post-migration umbound/foundations commit SHA (the pre-migration rtkelly-labs pin is incompatible with umbound paths).[% endif %]"
 ---
 !include templates/*/questions.yml
