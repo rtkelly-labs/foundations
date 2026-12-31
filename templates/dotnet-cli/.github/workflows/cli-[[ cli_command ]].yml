@@ -63,7 +63,7 @@ jobs:
     needs: rids
     permissions:
       contents: read
-    uses: rtkelly-labs/foundations/.github/workflows/dotnet-cli-native.yml@[[ foundations_sha ]]
+    uses: umbound/foundations/.github/workflows/dotnet-cli-native.yml@[[ foundations_sha ]]
     with:
       project: src/[[ cli_name ]]/[[ cli_name ]].csproj
       rids: ${{ needs.rids.outputs.matrix }}
@@ -92,4 +92,4 @@ jobs:
       - name: Verify all required jobs succeeded
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
-        run: dotnet run paket-files/build/github.com/rtkelly-labs/foundations/dotnet/scripts/require-jobs-succeeded.cs
+        run: dotnet run paket-files/build/github.com/umbound/foundations/dotnet/scripts/require-jobs-succeeded.cs

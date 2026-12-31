@@ -1,7 +1,7 @@
-[% if ts_archetype == 'ts-lib' %]import { createBaseConfig } from '@rtkelly-labs/foundations-ts/eslint';
+[% if ts_archetype == 'ts-lib' %]import { createBaseConfig } from '@umbound/foundations-ts/eslint';
 
 export default createBaseConfig();
-[% else %]import { createReactConfig } from '@rtkelly-labs/foundations-ts/eslint/react';
+[% else %]import { createReactConfig } from '@umbound/foundations-ts/eslint/react';
 
 export default createReactConfig();
 [% endif %]

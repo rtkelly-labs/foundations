@@ -11,7 +11,7 @@ name: dotnet-cli-native
 #   native:
 #     permissions:
 #       contents: read
-#     uses: rtkelly-labs/foundations/.github/workflows/dotnet-cli-native.yml@<sha>
+#     uses: umbound/foundations/.github/workflows/dotnet-cli-native.yml@<sha>
 #     with:
 #       project: src/SampleCli/SampleCli.csproj
 #       rids: '[{"rid": "linux-x64", "runner": "ubuntu-latest"}]'
@@ -68,7 +68,7 @@ on:
       foundations-path:
         description: Where Paket restores the foundations files, relative to working-directory. Falls back to the legacy github path if not found.
         type: string
-        default: paket-files/build/github.com/rtkelly-labs/foundations
+        default: paket-files/build/github.com/umbound/foundations
 
 permissions: {}
 
@@ -136,8 +136,8 @@ jobs:
             dotnet paket config add-token github "${PAKET_GITHUB_TOKEN}"
             dotnet paket restore
           fi
-          if [ ! -f "${FOUNDATIONS}/dotnet/scripts/cli-matrix.cs" ] && [ -f "paket-files/build/rtkelly-labs/foundations/dotnet/scripts/cli-matrix.cs" ]; then
-            echo "MATRIX_SCRIPT=paket-files/build/rtkelly-labs/foundations/dotnet/scripts/cli-matrix.cs" >> "${GITHUB_ENV}"
+          if [ ! -f "${FOUNDATIONS}/dotnet/scripts/cli-matrix.cs" ] && [ -f "paket-files/build/umbound/foundations/dotnet/scripts/cli-matrix.cs" ]; then
+            echo "MATRIX_SCRIPT=paket-files/build/umbound/foundations/dotnet/scripts/cli-matrix.cs" >> "${GITHUB_ENV}"
           fi
           dotnet restore "${PROJECT}"
       - name: Publish the JIT oracle and the ${{ inputs.distribution }} build

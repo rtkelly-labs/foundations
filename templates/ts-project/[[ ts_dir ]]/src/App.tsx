@@ -4,7 +4,7 @@ export function App() {
   return (
     <ThemeProvider defaultLevel="midnight">
       <main>
-        <PageTitle subtitle="Generated from rtkelly-labs/foundations">[[ project_name ]]</PageTitle>
+        <PageTitle subtitle="Generated from umbound/foundations">[[ project_name ]]</PageTitle>
       </main>
     </ThemeProvider>
   );

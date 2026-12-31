@@ -15,7 +15,7 @@ file under `.copier/`, so each template, and each instance of one, updates on it
 ## Composing a repository
 
 ```sh
-src=gh:rtkelly-labs/foundations
+src=gh:umbound/foundations
 uvx copier copy -d template=repo "$src" ./my-repo && cd my-repo
 # A later template takes the shared answers (name, owner, pin) from an earlier answers file.
 uvx copier copy --data-file .copier/repo.yml -d template=dotnet-solution "$src" .
@@ -108,7 +108,7 @@ Migrate once, on a clean working tree:
 # 1. Take the last single-template version, then commit.
 uvx copier update --defaults --vcs-ref 0c295916a53fc61f1583ab4eefabe2032cdc2bbe
 # 2. Write one answers file per template. --skip '*' leaves every existing file as it is.
-migrate() { uvx copier copy --defaults --skip '*' --data-file .copier-answers.yml "$@" gh:rtkelly-labs/foundations .; }
+migrate() { uvx copier copy --defaults --skip '*' --data-file .copier-answers.yml "$@" gh:umbound/foundations .; }
 migrate -d template=repo
 migrate -d template=dotnet-solution                         # stack dotnet or fullstack
 migrate -d template=dotnet-library -d aot_compatible=false  # the same, with starter projects

@@ -4,7 +4,7 @@ The recommended `git` dependency clones this public repository directly over HTT
 
 ```
 group Build
-  git https://github.com/rtkelly-labs/foundations.git <sha>
+  git https://github.com/umbound/foundations.git <sha>
 ```
 
 The rest of this page applies only to repositories still using legacy file-by-file `github` entries.
@@ -17,7 +17,7 @@ Paket sends a token for a `github` line only when that line names an auth key af
 
 ```
 group Build
-  github rtkelly-labs/foundations:<sha> dotnet/Common.props github
+  github umbound/foundations:<sha> dotnet/Common.props github
 ```
 
 Paket looks the key up in its credential store. In CI, fill the store with the job's own token before any Paket command:
